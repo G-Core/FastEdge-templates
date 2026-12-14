@@ -41,7 +41,15 @@ struct Config {
 
 /// Blank means "not set"; anything else must parse, or the config is invalid.
 fn parse_limit(name: &str, invalid: &mut bool) -> Option<usize> {
-    let raw = env::var(name).ok()?;
+    let raw = match env::var(name) {
+        Ok(v) => v,
+        Err(env::VarError::NotPresent) => return None,
+        Err(env::VarError::NotUnicode(_)) => {
+            println!("Invalid {}: not valid UTF-8", name);
+            *invalid = true;
+            return None;
+        }
+    };
     let raw = raw.trim();
     if raw.is_empty() {
         return None;
@@ -185,7 +193,7 @@ fn normalize_path(raw: &str) -> String {
         // character: an origin that truncates or trims there routes the request
         // to the endpoint, so it must be inspected as the endpoint.
         let seg = seg
-            .split(|c: char| matches!(c, ';' | '?' | '#') || c <= ' ' || c == '\x7f')
+            .split(|c: char| matches!(c, ';' | '?' | '#' | ' ') || c.is_control())
             .next()
             .unwrap_or("");
         match seg {
@@ -197,6 +205,24 @@ fn normalize_path(raw: &str) -> String {
         }
     }
     format!("/{}", segments.join("/")).to_ascii_lowercase()
+}
+
+/// Whether `raw` (the request path, query string attached) addresses `endpoint`.
+/// A NUL or control character may end the whole path for an origin that
+/// truncates there, or be dropped by one that strips it, so the path is also
+/// compared cut at its first control character. Either reading matching is
+/// enough: the only cost of a false match is an extra inspection.
+fn is_endpoint(raw: &str, endpoint: &str) -> bool {
+    let want = normalize_path(endpoint);
+    if normalize_path(raw) == want {
+        return true;
+    }
+    let path = raw.split(['?', '#']).next().unwrap_or("");
+    let decoded = decode_stable(path);
+    match decoded.find(|c: char| c.is_control()) {
+        Some(i) => normalize_path(&decoded[..i]) == want,
+        None => false,
+    }
 }
 
 /// Percent-decode repeatedly until the string stops changing. A single pass
@@ -529,22 +555,16 @@ impl HttpContext for HttpGraphQL {
         // GraphQL over GET carries the query in the URL query string, which the
         // body hook never sees. Without inspecting it here, GET
         // /graphql?query={...} skips every depth/batch/value/blocked-field/debug
-        // check. POST (and other body-bearing methods) are handled in
-        // on_http_request_body.
-        let Some(method) = self.get_property(vec!["request.method"]) else {
-            return Action::Continue;
-        };
-        if method != b"GET" {
-            return Action::Continue;
-        }
-
+        // check. The URL query is read for every method, not just GET: a bodyless
+        // HEAD, or a POST with X-HTTP-Method-Override: GET, is run as a GET by an
+        // origin that honours either. A body is inspected in on_http_request_body.
         let config = Config::from_env();
 
         let Some(path) = self.get_property(vec!["request.path"]) else {
             return Action::Continue;
         };
         let raw = String::from_utf8_lossy(&path);
-        if normalize_path(&raw) != normalize_path(&config.endpoint) {
+        if !is_endpoint(&raw, &config.endpoint) {
             return Action::Continue;
         }
         if config.invalid_limit {
@@ -624,7 +644,7 @@ impl HttpContext for HttpGraphQL {
         let Some(path) = self.get_property(vec!["request.path"]) else {
             return Action::Continue;
         };
-        if normalize_path(&String::from_utf8_lossy(&path)) != normalize_path(&config.endpoint) {
+        if !is_endpoint(&String::from_utf8_lossy(&path), &config.endpoint) {
             return Action::Continue;
         }
         if config.invalid_limit {

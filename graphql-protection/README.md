@@ -44,13 +44,13 @@ Behavior is controlled through environment variables. Every limit is optional; u
 
 ## Endpoint matching
 
-The CDN passes the request path to the filter un-normalised, with the query string attached. To stop variants from skipping inspection, both the request path and `ENDPOINT` are normalised before comparing: the query string is dropped, percent-encoding is decoded, anything after `;`, `?`, `#`, a NUL, a space or another control character within a segment is removed (`/api;v=1/graphql` → `/api/graphql`, `/x%3F/../graphql` → `/graphql`), `\` is treated as `/`, empty, `.` and `..` segments are resolved, a trailing slash is removed, and the result is lower-cased. So `/graphql?x=1`, `/graphql/`, `//graphql`, `/GraphQL`, `/%67raphql` and `/api/../graphql` are all inspected as `/graphql`.
+The CDN passes the request path to the filter un-normalised, with the query string attached. To stop variants from skipping inspection, both the request path and `ENDPOINT` are normalised before comparing: the query string is dropped, percent-encoding is decoded, anything after `;`, `?`, `#`, a NUL, a space or another control character within a segment is removed (`/api;v=1/graphql` → `/api/graphql`, `/x%3F/../graphql` → `/graphql`), `\` is treated as `/`, empty, `.` and `..` segments are resolved, a trailing slash is removed, and the result is lower-cased. A path with a NUL or other control character is also compared cut at the first such character, for an origin that truncates the whole path there. So `/graphql?x=1`, `/graphql/`, `//graphql`, `/GraphQL`, `/%67raphql` and `/api/../graphql` are all inspected as `/graphql`.
 
 This matches more broadly than most origins route. That is intentional: an extra match only means a request body gets inspected.
 
 ## Notes
 
-- Every method is inspected: the `query`/`variables` of a `GET` come from the URL, and any request that carries a body (`POST`, `PUT`, `PATCH`, or a `GET` with a body that an origin or `X-HTTP-Method-Override` might act on) has its body inspected. A bodyless request is passed through.
+- Every method is inspected: the `query`/`variables` of a `GET` come from the URL, and any request that carries a body (`POST`, `PUT`, `PATCH`, or a `GET` with a body that an origin or `X-HTTP-Method-Override` might act on) has its body inspected. The `query` in the URL is read for every method, so a `HEAD`, or a `POST` with `X-HTTP-Method-Override: GET`, cannot carry a query unchecked. A bodyless request without a `query` in the URL is passed through.
 - Repeated `query` or `variables` fields in a form body are rejected, since origins disagree on which one wins.
 - Double percent-encoding (`%2567`) is decoded only once.
 - The per-level field repetition cap counts each inline fragment separately and does not count fields reached through named fragment spreads, so repeats can be spread across fragments.

@@ -189,6 +189,19 @@ await suite(
       name: `path /graphql${suffix} → inspected (403)`,
       run: async (r: Runner) => blocked(await post(r, `/graphql${suffix}`, gql(INTROSPECTION))),
     })),
+    // A query in the URL of a non-GET request: an origin that honours a method
+    // override (or serves HEAD like GET) still runs it.
+    { name: "POST without body, ?query= introspection → 403", run: async (r) => blocked(await runFlow(r, { url: `${ORIGIN}${gqlGetPath(INTROSPECTION)}`, method: "POST", requestHeaders: { "x-http-method-override": "GET" } })) },
+    { name: "HEAD ?query= introspection → 403", run: async (r) => blocked(await runFlow(r, { url: `${ORIGIN}${gqlGetPath(INTROSPECTION)}`, method: "HEAD" })) },
+    { name: "POST body plus valid ?query= → allowed", run: async (r) => assertAllowed(await post(r, gqlGetPath(OK), gql(OK))) },
+    // Whole-path truncation at a NUL / control character, including C1.
+    ...["%00/other", "%0a/x", "%c2%85/x", "%00%2fother"].map((suffix) => ({
+      name: `path /graphql${suffix} → inspected (403)`,
+      run: async (r: Runner) => blocked(await post(r, `/graphql${suffix}`, gql(INTROSPECTION))),
+    })),
+    // A NUL that an origin strips instead of truncating at must not hide the endpoint.
+    { name: "path /%00/graphql → inspected (403)", run: async (r) => blocked(await post(r, "/%00/graphql", gql(INTROSPECTION))) },
+    { name: "path /other%00/graphql → not the endpoint → allowed or inspected, never 5xx", run: async (r) => { const f = await post(r, "/other%00/graphql", gql(INTROSPECTION)); if (f.finalResponse.status >= 500) throw new Error("5xx"); } },
     { name: "OPTIONS preflight (no body) → allowed", run: async (r) => assertAllowed(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "OPTIONS" })) },
   ],
 );
