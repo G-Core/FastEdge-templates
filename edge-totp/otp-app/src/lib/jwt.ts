@@ -164,7 +164,8 @@ export async function verifyEnrollCookie(
       algorithms: ["HS256"],
       // jose checks exp only when present; the cookie holds an unconfirmed seed, so
       // one without exp must never be accepted.
-      requiredClaims: ["exp"],
+      // signEnrollCookie always sets iat, as it does for the other tokens.
+      requiredClaims: ["exp", "iat"],
     });
     if (payload["purpose"] !== ENROLL_PURPOSE) return null;
     if (

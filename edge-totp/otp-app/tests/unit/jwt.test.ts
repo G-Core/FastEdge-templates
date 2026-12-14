@@ -123,6 +123,15 @@ test("verifyEnrollCookie: a validly signed cookie without exp is refused", async
   assert.equal(await verifyEnrollCookie(token, SECRET), null);
 });
 
+test("verifyEnrollCookie: a validly signed cookie without iat is refused", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await new SignJWT({ sub: "user1", next: "/", seed: "JBSWY3DP", purpose: "totp-enroll" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime(now + 600)
+    .sign(encodeUtf8(SECRET));
+  assert.equal(await verifyEnrollCookie(token, SECRET), null);
+});
+
 // --- mfa_session (verified in production by the Rust filter, not in TS) ---
 
 test("signMfaSession: emits HS256 token with sub/amr/exp/aud/iss", async () => {
