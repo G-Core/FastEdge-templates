@@ -152,6 +152,14 @@ const wrongKeyJwt = await new SignJWT({ sub: "user-123", aud: AUDIENCE })
 const nowSec = Math.floor(Date.now() / 1000);
 const notYetValidJwt = await mint(7200, { aud: AUDIENCE, nbf: nowSec + 3600 });
 const futureIatJwt = await mint(7200, { aud: AUDIENCE, iat: nowSec + 3600 });
+// Validly signed, but not what otp-app issues: each lacks a claim the app always sets.
+const noAmrJwt = await mint(7200, { aud: AUDIENCE, amr: undefined });
+const pwdOnlyJwt = await mint(7200, { aud: AUDIENCE, amr: ["pwd"] });
+const noSubJwt = await mint(7200, { aud: AUDIENCE }, "");
+const noIatJwt = await new SignJWT({ sub: "user-123", amr: ["otp"], aud: AUDIENCE })
+  .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+  .setExpirationTime(nowSec + 7200)
+  .sign(bytes(SESSION_KEY));
 
 // --- Gate behaviour (audience configured, redirect login configured) --------
 await suite(
@@ -161,6 +169,20 @@ await suite(
     {
       name: "valid mfa_session → Continue",
       run: async (runner) => assertContinue(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(validJwt) })),
+    },
+    {
+      name: "pending-enrolment cookie stripped before origin along with mfa_session",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: PROTECTED_URL,
+          requestHeaders: { cookie: `app_sid=abc; totp_enroll=pending.seed.jwt; ${DEFAULT_COOKIE}=${validJwt}; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "app_sid=abc; theme=dark") {
+          throw new Error(`expected cookie 'app_sid=abc; theme=dark', got ${JSON.stringify(sent)}`);
+        }
+      },
     },
     {
       name: "valid mfa_session stripped before origin, other cookies kept",
@@ -213,6 +235,10 @@ await suite(
     { name: "wrong signing key → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(wrongKeyJwt) }), 302) },
     { name: "not-yet-valid (nbf in future) → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(notYetValidJwt) }), 302) },
     { name: "future-issued (iat ahead of skew) → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(futureIatJwt) }), 302) },
+    { name: "signed but no amr → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(noAmrJwt) }), 302) },
+    { name: "signed but amr lacks otp → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(pwdOnlyJwt) }), 302) },
+    { name: "signed but empty sub → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(noSubJwt) }), 302) },
+    { name: "signed but no iat → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(noIatJwt) }), 302) },
     { name: "malformed token (no dots) → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: { cookie: `${DEFAULT_COOKIE}=not-a-jwt` } }), 302) },
     {
       name: "alg=none token → 302 (alg pinned to HS256)",
