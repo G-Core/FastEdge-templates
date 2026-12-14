@@ -15,6 +15,7 @@ all three `SSO_VARIANT` values — tests exercise the variant axis by setting
 | `auth-app` | `test:e2e` | e2e per OAuth provider (github, google, microsoft, facebook) against a local stub IdP, plus `provider-allowlist` (every provider configured, `SSO_PROVIDERS` narrows it: excluded providers are unreachable, a full excluded login issues no session) | 5 |
 | `cdn-filter` | `test:unit` | native `cargo test` of the pure checks: required `iat`/`sub`, `exp`/`nbf`, DEL in the path guard, weak-secret rule | 7 |
 | `cdn-filter` | `test` | gate + ES256 + HS256 + aud/iss + fail-closed audience + fail-closed `SSO_VARIANT` + alg-pin + cookie-strip + header-inject + per-claim + spoof-strip, each run once per applicable `SSO_VARIANT` | **78** |
+| `cdn-filter` | `test:flow` | full flow, per `SSO_VARIANT`: `cdn-filter` in front of `auth-app` as one CDN resource (`@gcoredev/fastedge-test` resource) — unauthenticated redirect, login page through the bypass, a configured-but-unlisted provider, a full login against a local IdP stand-in, the issued session accepted by the filter (cookie kept / stripped / `x-sso-*` headers), spoofed identity header, tampered session | 21 |
 
 ## Running
 
