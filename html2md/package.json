@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "cargo build --release",
-    "test": "FASTEDGE_RUN_PATH=./node_modules/@gcoredev/fastedge-test/dist/fastedge-cli/fastedge-run-linux-x64 node --import=tsx/esm tests/filter.test.ts"
+    "test": "node --import=tsx/esm tests/filter.test.ts"
   },
   "devDependencies": {
     "@gcoredev/fastedge-test": "^0.4.1",
