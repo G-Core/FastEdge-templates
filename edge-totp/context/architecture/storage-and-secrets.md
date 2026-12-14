@@ -49,7 +49,7 @@ seed via that same endpoint, which is the actual attack surface (see
 | `TICKET_TTL` | `90` | Handoff-ticket lifetime (s) — short, single-use. Set by the origin when it signs the ticket; the app independently requires `exp` and caps absolute age. |
 | `PROOF_TTL` | `90` | Profile-B one-time proof lifetime (s); single-use |
 | `MFA_SESSION_TTL` | `28800` | `mfa_session` lifetime (s) — **8h, absolute** (non-sliding) re-MFA interval |
-| `ENROLL_TTL` | `600` | `totp_enroll` cookie lifetime (s) — window for the user to scan QR + confirm code |
+| `ENROLL_TTL` | `600` | `totp_enroll` cookie lifetime (s) — window for the user to scan QR + confirm code. The cookie is scoped to `Path={AUTH_PREFIX}` |
 | `MAX_ATTEMPTS` | `5` | Failed codes before lockout (per Cache window); cleared on success |
 | `ALLOW_SELF_ENROLLMENT` | `true` | Whether unenrolled users may self-enroll on first login via `{AUTH_PREFIX}/activate`. Set `false` for admin-provisioned deployments — `/activate` returns 403 and `/challenge` refuses unenrolled users. See `../security/threat-model.md` R5. |
 | `MFA_SESSION_COOKIE` | `mfa_session` | Edge session cookie the Rust filter checks (Profile A); host-only, no `Domain` |

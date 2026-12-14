@@ -31,12 +31,21 @@ path.
   carrying a `seed` claim is rejected (prevents enroll-cookie/handoff confusion).
 - The enroll cookie is **purpose-bound** (`purpose: "totp-enroll"`), so it can't be
   replayed through the handoff path even though it shares `HANDOFF_KEY`.
-- The handoff ticket is **single-use**: on a successful `/verify` the ticket's
-  fingerprint is recorded in `Cache` and a re-presented ticket is refused
-  (`ticketFingerprint` + `Cache.exists`/`set` in `index.ts`). POP-local best-effort —
-  see R2.
-- `iss`/`aud` are bound on `mfa_session` and the proof. The proof is single-use
-  (`jti` + replay guard), short-TTL, and delivered as a cookie — **never in a URL**.
+- The handoff ticket is **single-use**: after a valid code, `/verify` claims the
+  ticket with an atomic `Cache.incr` on a fingerprint of the *decoded* signature bytes
+  (so `=` padding or other spellings of one signature map to the same key) and issues a
+  session only to the request that wins the claim; a re-presented ticket is refused.
+  The claim is POP-local best-effort — see R1. `GET /activate` shows the enrolment page
+  and does not consume the ticket; only `/verify` does. A ticket consumed before this
+  claim scheme was deployed is remembered under the old key, so one consumed just before an
+  upgrade can be accepted once more until its 10-minute maximum age runs out.
+- `iss`/`aud` are bound on `mfa_session` and the proof. The proof carries a unique
+  `jti` and a short TTL and is delivered as a cookie — **never in a URL**. The app does
+  not record redeemed proofs: single-use of the proof is the **origin's** job (keep the
+  `jti` until `exp`).
+- Signing keys (`HANDOFF_KEY`, `MFA_SESSION_KEY`, `ENROLL_API_KEY`) must be at least 32
+  bytes and distinct from one another; the app refuses to serve and the filter refuses
+  every session otherwise. A shared key would let one token type stand in for another.
 - `mfa_session` is a host-only HttpOnly/Secure/SameSite=Lax cookie, 8h absolute.
 
 **Verify path**
@@ -52,16 +61,25 @@ path.
   requires a valid `mfa_session`. Does not enumerate "protected" paths.
 - **Fail-closed** on missing key / bad signature / expired token, and on an unset
   `MFA_AUDIENCE` (it refuses every session rather than trust a token it can't scope).
-- **Traversal-safe bypass**: refuses to bypass paths containing `..`, `//`, `\`, or
-  percent-encoded dots/slashes, so a path the origin would normalise (e.g.
+- **Traversal-safe bypass**: refuses to bypass paths containing `..`, `//`, `\`,
+  control bytes (including DEL), or percent-encoded dots/slashes, so a path the origin would normalise (e.g.
   `{AUTH_PREFIX}/../admin`) cannot slip past the gate.
-- Honours `nbf` when present; the unauthenticated redirect target is a **relative**
+- A session must carry `exp`, a numeric `iat`, a non-empty `sub` and `amr` containing
+  `otp`, as well as a valid signature and the expected `aud`/`iss`; the filter strips
+  `mfa_session` and the pending-enrolment `totp_enroll` cookie before the request
+  reaches the origin. Honours `nbf` when present; the unauthenticated redirect target is a **relative**
   path only (no attacker-controlled Host folded into `redirect=`).
 
 **Hosted UI**
-- All reflected values (branding, error codes) are HTML-escaped; `Referrer-Policy:
-  no-referrer` and no third-party resources on the challenge/enroll pages limit
-  ticket leakage and clickjacking surface.
+- All reflected values (branding, error codes) are HTML-escaped; a `<meta
+  name="referrer" content="no-referrer">` and no third-party resources on the
+  challenge/enroll pages limit ticket leakage. That does not stop framing: every
+  response carries `Cache-Control: no-store`, `Content-Security-Policy:
+  frame-ancestors 'none'` and `X-Frame-Options: DENY`, so the pages cannot be embedded
+  by another site (and cannot be cached by a shared cache).
+- The pending-enrolment `totp_enroll` cookie (it holds an unconfirmed seed) is scoped to
+  `Path={AUTH_PREFIX}`, cleared on `/activate` success and on `/logout`, and stripped by
+  the filter from any request that goes on to the origin.
 
 ## Residual risks we accept (platform-constrained)
 
@@ -74,8 +92,8 @@ FastEdge:
   `aud`/`iss`/`jti` binding.
 - **R2 — Cross-PoP brute force.** A distributed attacker who already holds the password
   can spread code guesses across PoPs to evade the per-PoP `Cache` cap. **Bound:**
-  short single-use ticket + low per-ticket attempt cap + relogin-on-fail, delegating
-  the global limit to the **origin's login rate-limiting**. Optional 7–8 digit codes
+  a short single-use ticket and a per-user failure counter (per PoP, 5-minute window;
+  a fresh ticket does not reset it), delegating the global limit to the **origin's login rate-limiting**. Optional 7–8 digit codes
   multiply the keyspace 10–100×.
 - **R3 — KV revocation lag.** A rotated/deprovisioned seed may still verify briefly at
   some PoPs (eventual consistency). Relevant to offboarding; accepted.
@@ -106,5 +124,6 @@ FastEdge:
   `POST /activate` re-checks enrollment before writing, so a `totp_enroll` cookie issued
   while the account was unenrolled cannot replace a seed that exists by the time it is
   submitted. **Residual:** the check is read-then-write (the KV REST write has no
-  compare-and-set, reads are eventually consistent per R3), so two truly simultaneous
-  first enrollments for one user can still race; both require the first factor.
+  compare-and-set, reads are eventually consistent per R3), so two first
+  enrollments for one user can race, and a stale PoP or a cookie issued earlier is enough
+  to widen the window; both require the first factor.
