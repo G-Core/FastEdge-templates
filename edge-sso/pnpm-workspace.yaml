@@ -6,7 +6,7 @@ packages:
 # with the "catalog:" specifier instead of pinning their own version.
 catalog:
   "@gcoredev/fastedge-sdk-js": ^2.5.0
-  "@gcoredev/fastedge-test": ^0.2.8
+  "@gcoredev/fastedge-test": ^0.4.1
   "@peculiar/x509": ^1.14.3
   "@types/node": ^24.6.0
   "@xmldom/xmldom": ^0.8.15

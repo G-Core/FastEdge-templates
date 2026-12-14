@@ -740,6 +740,7 @@ try {
             const response = await runner.execute({
               path: "/auth/.well-known/jwks.json",
               method: "GET",
+              headers: { host: "auth.example.com" }, // a real request always has Host; the runner sends none by default
             });
             if (response.status !== 200) {
               throw new Error(`Expected 200, got ${response.status}`);
@@ -764,6 +765,7 @@ try {
             const response = await runner.execute({
               path: "/auth/.well-known/jwks.json",
               method: "GET",
+              headers: { host: "auth.example.com" }, // a real request always has Host; the runner sends none by default
             });
             // With SESSION_PUBLIC_JWK set, must be 200
             if (response.status !== 200) {
