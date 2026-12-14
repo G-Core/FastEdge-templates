@@ -8,4 +8,12 @@ export const KvStore = {
     get: (k) => (state.kv.has(k) ? new TextEncoder().encode(state.kv.get(k)).buffer : null),
   }),
 };
-export const Cache = {};
+// Per-test Cache: incr/exists/set/delete/expire on a shared map (TTL ignored).
+const cache = (state.cache ??= new Map());
+export const Cache = {
+  incr: async (k) => { const n = (cache.get(k) ?? 0) + 1; cache.set(k, n); return n; },
+  exists: async (k) => cache.has(k),
+  set: async (k, v) => { cache.set(k, v); },
+  delete: async (k) => { cache.delete(k); },
+  expire: async () => {},
+};
