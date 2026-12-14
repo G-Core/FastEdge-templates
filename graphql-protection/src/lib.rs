@@ -33,10 +33,30 @@ struct Config {
     max_batch_size: Option<usize>,
     blocked_fields: HashSet<String>,
     block_debug: bool,
+    /// A limit is set but is not a non-negative integer. Treating it as "no
+    /// limit" would silently disable the check, so requests to the endpoint are
+    /// refused instead.
+    invalid_limit: bool,
+}
+
+/// Blank means "not set"; anything else must parse, or the config is invalid.
+fn parse_limit(name: &str, invalid: &mut bool) -> Option<usize> {
+    let raw = env::var(name).ok()?;
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let parsed = raw.parse().ok();
+    if parsed.is_none() {
+        println!("Invalid {}: not a non-negative integer", name);
+        *invalid = true;
+    }
+    parsed
 }
 
 impl Config {
     fn from_env() -> Self {
+        let mut invalid_limit = false;
         Config {
             // An optional param left blank in the portal can arrive as "", which
             // would otherwise match no path and silently disable the filter.
@@ -44,10 +64,10 @@ impl Config {
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "/graphql".to_string()),
-            max_body_size: env::var("MAX_BODY_SIZE").ok().and_then(|s| s.parse().ok()),
-            max_value_size: env::var("MAX_VALUE_SIZE").ok().and_then(|s| s.parse().ok()),
-            max_query_depth: env::var("MAX_QUERY_DEPTH").ok().and_then(|s| s.parse().ok()),
-            max_batch_size: env::var("MAX_BATCH_SIZE").ok().and_then(|s| s.parse().ok()),
+            max_body_size: parse_limit("MAX_BODY_SIZE", &mut invalid_limit),
+            max_value_size: parse_limit("MAX_VALUE_SIZE", &mut invalid_limit),
+            max_query_depth: parse_limit("MAX_QUERY_DEPTH", &mut invalid_limit),
+            max_batch_size: parse_limit("MAX_BATCH_SIZE", &mut invalid_limit),
             blocked_fields: env::var("BLOCKED_FIELDS")
                 .unwrap_or_default()
                 .split(',')
@@ -55,6 +75,7 @@ impl Config {
                 .filter(|s| !s.is_empty())
                 .collect(),
             block_debug: env::var("BLOCK_DEBUG").map(|s| s == "true").unwrap_or(false),
+            invalid_limit,
         }
     }
 }
@@ -160,7 +181,13 @@ fn normalize_path(raw: &str) -> String {
     let decoded = decode_stable(path);
     let mut segments: Vec<&str> = Vec::new();
     for seg in decoded.split(['/', '\\']) {
-        let seg = seg.split([';', '?', '#']).next().unwrap_or("");
+        // `;`, `?`, `#` end the segment, and so does a NUL, space or control
+        // character: an origin that truncates or trims there routes the request
+        // to the endpoint, so it must be inspected as the endpoint.
+        let seg = seg
+            .split(|c: char| matches!(c, ';' | '?' | '#') || c <= ' ' || c == '\x7f')
+            .next()
+            .unwrap_or("");
         match seg {
             "" | "." => {}
             ".." => {
@@ -520,6 +547,10 @@ impl HttpContext for HttpGraphQL {
         if normalize_path(&raw) != normalize_path(&config.endpoint) {
             return Action::Continue;
         }
+        if config.invalid_limit {
+            self.send_http_response(500, vec![("X-Reject-Reason", "Server misconfigured")], None);
+            return Action::Pause;
+        }
 
         // Extract the query string. The normal case has a literal `?`: parse from
         // the RAW remainder so form_get decodes each value exactly once (an
@@ -582,16 +613,11 @@ impl HttpContext for HttpGraphQL {
     }
 
     fn on_http_request_body(&mut self, body_size: usize, end_of_stream: bool) -> Action {
-        let Some(method) = self.get_property(vec!["request.method"]) else {
-            return Action::Continue;
-        };
-        // GET is inspected in on_http_request_headers (its query rides in the URL,
-        // not a body). Every other method that carries a GraphQL body — POST, but
-        // also PUT/PATCH/etc. that a non-standard origin might honour — is
-        // inspected here; a bodyless request (OPTIONS/HEAD) is handled below.
-        if method == b"GET" {
-            return Action::Continue;
-        }
+        // A GET's query rides in the URL and is inspected in
+        // on_http_request_headers. Every method is still inspected here when it
+        // carries a body — POST, PUT/PATCH, and a GET with a body that an origin
+        // or a method-override header might act on. A bodyless request
+        // (GET/OPTIONS/HEAD) is let through below.
 
         let config = Config::from_env();
 
@@ -600,6 +626,10 @@ impl HttpContext for HttpGraphQL {
         };
         if normalize_path(&String::from_utf8_lossy(&path)) != normalize_path(&config.endpoint) {
             return Action::Continue;
+        }
+        if config.invalid_limit {
+            self.send_http_response(500, vec![("X-Reject-Reason", "Server misconfigured")], None);
+            return Action::Pause;
         }
 
         if let Some(limit) = config.max_body_size {

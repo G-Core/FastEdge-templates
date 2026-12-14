@@ -38,18 +38,19 @@ Behavior is controlled through environment variables. Every limit is optional; u
 | --- | --- |
 | `400` | Body is not valid UTF-8 / JSON / GraphQL, `query` is missing, `variables` is not valid JSON, a form field is repeated, or the content type is unsupported. `X-Reject-Reason: Invalid GraphQL request`. |
 | `403` | `MAX_BODY_SIZE` is exceeded (`X-Reject-Reason: Request body size exceeds limit`) or any other configured check fails (`X-Reject-Reason: GraphQL request blocked`). |
+| `500` | A limit (`MAX_BODY_SIZE`, `MAX_QUERY_DEPTH`, `MAX_BATCH_SIZE`, `MAX_VALUE_SIZE`) is set to something that is not a non-negative integer. Requests to the endpoint are refused rather than left unchecked; fix the value. A blank value means "not set". `X-Reject-Reason: Server misconfigured`. |
 
 `X-Reject-Reason` is deliberately generic so it doesn't reveal the configured limits. The detailed reason is written to the app log.
 
 ## Endpoint matching
 
-The CDN passes the request path to the filter un-normalised, with the query string attached. To stop variants from skipping inspection, both the request path and `ENDPOINT` are normalised before comparing: the query string is dropped, percent-encoding is decoded, anything after `;`, `?` or `#` within a segment is removed (`/api;v=1/graphql` → `/api/graphql`, `/x%3F/../graphql` → `/graphql`), `\` is treated as `/`, empty, `.` and `..` segments are resolved, a trailing slash is removed, and the result is lower-cased. So `/graphql?x=1`, `/graphql/`, `//graphql`, `/GraphQL`, `/%67raphql` and `/api/../graphql` are all inspected as `/graphql`.
+The CDN passes the request path to the filter un-normalised, with the query string attached. To stop variants from skipping inspection, both the request path and `ENDPOINT` are normalised before comparing: the query string is dropped, percent-encoding is decoded, anything after `;`, `?`, `#`, a NUL, a space or another control character within a segment is removed (`/api;v=1/graphql` → `/api/graphql`, `/x%3F/../graphql` → `/graphql`), `\` is treated as `/`, empty, `.` and `..` segments are resolved, a trailing slash is removed, and the result is lower-cased. So `/graphql?x=1`, `/graphql/`, `//graphql`, `/GraphQL`, `/%67raphql` and `/api/../graphql` are all inspected as `/graphql`.
 
 This matches more broadly than most origins route. That is intentional: an extra match only means a request body gets inspected.
 
 ## Notes
 
-- Only `POST` is inspected. GraphQL over `GET` (`?query=...`) is not checked.
+- Every method is inspected: the `query`/`variables` of a `GET` come from the URL, and any request that carries a body (`POST`, `PUT`, `PATCH`, or a `GET` with a body that an origin or `X-HTTP-Method-Override` might act on) has its body inspected. A bodyless request is passed through.
 - Repeated `query` or `variables` fields in a form body are rejected, since origins disagree on which one wins.
 - Double percent-encoding (`%2567`) is decoded only once.
 - The per-level field repetition cap counts each inline fragment separately and does not count fields reached through named fragment spreads, so repeats can be spread across fragments.

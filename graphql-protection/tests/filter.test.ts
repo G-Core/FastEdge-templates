@@ -177,6 +177,18 @@ await suite(
     // Non-GET, non-POST methods that carry a GraphQL body must also be inspected.
     { name: "PUT introspection body → 403", run: async (r) => blocked(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "PUT", requestHeaders: JSON_CT, requestBody: gql(INTROSPECTION) })) },
     { name: "PATCH introspection body → 403", run: async (r) => blocked(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "PATCH", requestHeaders: JSON_CT, requestBody: gql(INTROSPECTION) })) },
+    // A GET that carries a body is abnormal, but an origin (or a method-override
+    // header) can still act on it, so the body is inspected like any other.
+    { name: "GET with introspection body → 403", run: async (r) => blocked(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "GET", requestHeaders: JSON_CT, requestBody: gql(INTROSPECTION) })) },
+    { name: "GET with body + X-HTTP-Method-Override: POST → 403", run: async (r) => blocked(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "GET", requestHeaders: { ...JSON_CT, "x-http-method-override": "POST" }, requestBody: gql(INTROSPECTION) })) },
+    { name: "GET with valid body → allowed", run: async (r) => assertAllowed(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "GET", requestHeaders: JSON_CT, requestBody: gql(OK) })) },
+    { name: "GET other path with body → not inspected", run: async (r) => assertAllowed(await runFlow(r, { url: `${ORIGIN}/other`, method: "GET", requestHeaders: JSON_CT, requestBody: gql(INTROSPECTION) })) },
+    // An origin that truncates at NUL / trims whitespace or control characters
+    // routes these to the endpoint, so they must be inspected as the endpoint.
+    ...["%00", "%20", "%09", "%0a", "%0d", "%7f"].map((suffix) => ({
+      name: `path /graphql${suffix} → inspected (403)`,
+      run: async (r: Runner) => blocked(await post(r, `/graphql${suffix}`, gql(INTROSPECTION))),
+    })),
     { name: "OPTIONS preflight (no body) → allowed", run: async (r) => assertAllowed(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "OPTIONS" })) },
   ],
 );
@@ -191,6 +203,18 @@ await suite("Custom ENDPOINT=/api/gql:", ["FASTEDGE_VAR_ENV_ENDPOINT=/api/gql", 
   { name: "custom endpoint inspected → 403", run: async (r) => blocked(await post(r, "/api/gql", gql(INTROSPECTION))) },
   { name: "per-segment ;params /api;v=1/gql → inspected (403)", run: async (r) => blocked(await post(r, "/api;v=1/gql", gql(INTROSPECTION))) },
   { name: "default /graphql not inspected", run: async (r) => assertAllowed(await post(r, "/graphql", gql(INTROSPECTION))) },
+]);
+
+// A limit that is set but not a number must not silently turn the check off.
+for (const [name, value] of [["MAX_QUERY_DEPTH", "abc"], ["MAX_BATCH_SIZE", "-1"], ["MAX_VALUE_SIZE", "10kb"], ["MAX_BODY_SIZE", "1e3"]]) {
+  await suite(`Invalid ${name}=${value} fails closed:`, [`FASTEDGE_VAR_ENV_${name}=${value}`, "FASTEDGE_VAR_ENV_BLOCKED_FIELDS=__schema"], [
+    { name: "POST at endpoint → 500", run: async (r) => assertStatus(await post(r, "/graphql", gql(OK)), 500) },
+    { name: "GET query at endpoint → 500", run: async (r) => assertStatus(await get(r, gqlGetPath(OK)), 500) },
+    { name: "other path unaffected → allowed", run: async (r) => assertAllowed(await post(r, "/other", gql(OK))) },
+  ]);
+}
+await suite("Blank limits are treated as unset:", ["FASTEDGE_VAR_ENV_MAX_QUERY_DEPTH=", "FASTEDGE_VAR_ENV_MAX_BODY_SIZE= "], [
+  { name: "POST allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql(OK))) },
 ]);
 
 await suite("Blank ENDPOINT falls back to /graphql:", ["FASTEDGE_VAR_ENV_ENDPOINT=", "FASTEDGE_VAR_ENV_BLOCKED_FIELDS=__schema"], [
