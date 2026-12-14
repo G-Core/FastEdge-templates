@@ -5,6 +5,8 @@
  *
  * Build first: `pnpm build` in edge-totp (otp-app/dist/totp-app.wasm, otp-filter release wasm).
  */
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -50,6 +52,32 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
+
+// Stand-in for the Gcore KV REST API (PUT /fastedge/v1/kv/{store}/data). The app's seed write is an
+// outgoing fetch made by fastedge-run, which Node cannot intercept, but loopback is allowed, so a
+// real local server answers it. It records each write and applies it to the test's KV store, as the
+// real API would, so the next read by the app sees the new seed.
+type Put = { url: string; auth: string | undefined; entries: { key: string; op: string; datatype: string; payload: { value: string; encoding: string } }[] };
+const current: { stores: TestStores; kv: Record<string, string>; puts: Put[] } = { stores: undefined as never, kv: {}, puts: [] };
+const api = createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    if (req.method !== "PUT" || !/^\/fastedge\/v1\/kv\/[^/]+\/data$/.test(req.url ?? "")) {
+      res.writeHead(404).end();
+      return;
+    }
+    const entries = JSON.parse(body);
+    current.puts.push({ url: req.url!, auth: req.headers.authorization, entries });
+    for (const e of entries) current.kv[e.key] = e.payload.value;
+    current.stores.seed({ kv: { TOTP_USER_SEEDS: { strings: current.kv } } });
+    res.writeHead(200, { "content-type": "application/json" }).end("{}");
+  });
+});
+await new Promise<void>((ok) => api.listen(0, "127.0.0.1", ok));
+const API_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+const ENROLL_KEY = "test-enroll-api-key-abcdefghijklmnop0123456789";
+
 const filterDir = await envDir([
   `FASTEDGE_VAR_SECRET_MFA_SESSION_KEY=${SESSION_KEY}`,
   `FASTEDGE_VAR_ENV_MFA_AUDIENCE=${AUDIENCE}`,
@@ -59,11 +87,9 @@ const appDir = await envDir([
   `FASTEDGE_VAR_SECRET_HANDOFF_KEY=${HANDOFF_KEY}`,
   `FASTEDGE_VAR_ENV_MFA_AUDIENCE=${AUDIENCE}`,
   `FASTEDGE_VAR_ENV_KV_STORE_ID=test-store`,
-  // The seed write is an outgoing fetch to the Gcore API, which fastedge-test cannot answer yet
-  // (fastedge-test/28). Point it nowhere: a write attempt fails fast, so a request that reaches it
-  // returns 5xx while one stopped by the enrollment guard returns 409.
-  `FASTEDGE_VAR_SECRET_GCORE_API_TOKEN=unused`,
-  `FASTEDGE_VAR_ENV_GCORE_API_URL=http://127.0.0.1:9`,
+  `FASTEDGE_VAR_SECRET_GCORE_API_TOKEN=test-api-token`,
+  `FASTEDGE_VAR_SECRET_ENROLL_API_KEY=${ENROLL_KEY}`,
+  `FASTEDGE_VAR_ENV_GCORE_API_URL=${API_URL}`,
 ]);
 
 const resource = {
@@ -155,7 +181,8 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         const cookie = cookieValue(cookiesSet(a), "totp_enroll");
         expect(cookie, "no totp_enroll cookie");
         const seedInCookie = JSON.parse(Buffer.from(cookie!.split(".")[1], "base64url").toString()).seed as string;
-        ctx.stores.seed({ kv: { TOTP_USER_SEEDS: { strings: { ...seedStores.kv.TOTP_USER_SEEDS.strings, "totp:bob": "MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U" } } } }); // bob enrolls meanwhile
+        current.kv["totp:bob"] = "MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U"; // bob enrolls meanwhile
+        ctx.stores.seed({ kv: { TOTP_USER_SEEDS: { strings: current.kv } } });
         const p = await res.request({
           url: `${HOST}/auth/totp/activate`,
           method: "POST",
@@ -164,6 +191,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         });
         expect(p.finalResponse.status === 409, `expected 409, got ${p.finalResponse.status} ${p.finalResponse.body.slice(0, 100)}`);
         expect(!cookieValue(cookiesSet(p), "mfa_session"), "an mfa_session was issued");
+        expect(current.puts.length === 0, `the app attempted ${current.puts.length} seed write(s)`);
       },
     },
     {
@@ -180,6 +208,47 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         expect(padded.finalResponse.status === 303, `padded ${padded.finalResponse.status} (gap closed?)`);
       },
     },
+  {
+    name: "self-service enrollment end to end: activate → one seed write → login with the new authenticator",
+    async run(res) {
+      const a = await res.request({ url: `${HOST}/auth/totp/activate?t=${await ticket("bob")}` });
+      const cookie = cookieValue(cookiesSet(a), "totp_enroll");
+      expect(cookie, `no totp_enroll cookie (status ${a.finalResponse.status})`);
+      const seed = JSON.parse(Buffer.from(cookie!.split(".")[1], "base64url").toString()).seed as string;
+      const p = await res.request({
+        url: `${HOST}/auth/totp/activate`, method: "POST",
+        headers: { "content-type": "application/json", cookie: `totp_enroll=${cookie}` },
+        body: JSON.stringify({ code: await totp(seed) }),
+      });
+      expect(p.finalResponse.status === 200 && JSON.parse(p.finalResponse.body).next === "/private", `activate ${p.finalResponse.status} ${p.finalResponse.body.slice(0, 100)}`);
+      expect(cookieValue(cookiesSet(p), "mfa_session"), "no mfa_session after activation");
+      expect(current.puts.length === 1, `${current.puts.length} writes`);
+      const put = current.puts[0];
+      const e = put.entries[0];
+      expect(put.auth === "APIKey test-api-token" && e.key === "totp:bob" && e.op === "add" && e.payload.value === seed && e.payload.encoding === "masked", `unexpected write ${JSON.stringify(put)}`);
+      const v = await res.request({
+        url: `${HOST}/auth/totp/verify`, method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ t: await ticket("bob"), code: await totp(seed, 1) }),
+      });
+      expect(v.finalResponse.status === 303 && cookieValue(cookiesSet(v), "mfa_session"), `login with the new seed: ${v.finalResponse.status}`);
+    },
+  },
+  {
+    name: "/enroll: wrong key 401; first enrollment writes once; second without force 409 and no write; force writes again",
+    async run(res) {
+      const enroll = (body: object, key = ENROLL_KEY) =>
+        res.request({ url: `${HOST}/auth/totp/enroll`, method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+      expect((await enroll({ userId: "bob" }, "wrong")).finalResponse.status === 401, "wrong key accepted");
+      expect(current.puts.length === 0, "wrote with a wrong key");
+      const first = await enroll({ userId: "bob" });
+      expect(first.finalResponse.status === 200 && JSON.parse(first.finalResponse.body).otpauthUri.startsWith("otpauth://totp/"), `first ${first.finalResponse.status}`);
+      expect(current.puts.length === 1, `${current.puts.length} writes after first`);
+      const second = await enroll({ userId: "bob" });
+      expect(second.finalResponse.status === 409 && current.puts.length === 1, `second ${second.finalResponse.status}, ${current.puts.length} writes`);
+      const forced = await enroll({ userId: "bob", force: true });
+      expect(forced.finalResponse.status === 200 && current.puts.length === 2, `force ${forced.finalResponse.status}, ${current.puts.length} writes`);
+    },
+  },
 ];
 
 // Stores are created and seeded *before* the resource loads: an app that opens a KV store
@@ -188,6 +257,9 @@ let failed = 0;
 for (const t of tests) {
   const stores = await createStores({ fixtures: false });
   stores.seed(seedStores);
+  current.stores = stores;
+  current.kv = { ...seedStores.kv.TOTP_USER_SEEDS.strings };
+  current.puts = [];
   const res = await createResource(resource as never, { stores });
   try {
     await t.run(res, { stores });
@@ -201,4 +273,5 @@ for (const t of tests) {
   }
 }
 console.log(`${tests.length - failed}/${tests.length} passed`);
+api.close();
 process.exit(failed ? 1 : 0);
