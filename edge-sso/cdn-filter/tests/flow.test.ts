@@ -32,10 +32,26 @@ const idpJwk = { ...(await exportJWK(idpPub)), kid: "k1", use: "sig", alg: "RS25
 // Local stand-in for Google's token and JWKS endpoints (outgoing fetches made by fastedge-run
 // cannot be intercepted from Node, but loopback is allowed).
 let idToken = "";
+const tokenRequests: URLSearchParams[] = [];
 const stub = createServer((req, res) => {
-  req.resume();
+  let raw = "";
+  req.on("data", (d) => (raw += d));
   req.on("end", () => {
-    if (req.url === "/token" && req.method === "POST") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id_token: idToken }));
+    if (req.url === "/token" && req.method === "POST") {
+      // Like the real endpoint: refuse an exchange that is not a well-formed code redemption.
+      // The auth app posts JSON to Google's token endpoint (see google.ts); accept a form body too.
+      const p = req.headers["content-type"]?.includes("json") ? new URLSearchParams(Object.entries(JSON.parse(raw)) as [string, string][]) : new URLSearchParams(raw);
+      tokenRequests.push(p);
+      const ok =
+        p.get("grant_type") === "authorization_code" &&
+        p.get("code") === "c" &&
+        !!p.get("code_verifier") &&
+        p.get("client_id") === GOOGLE_CLIENT_ID &&
+        p.get("client_secret") === "g-secret" &&
+        p.get("redirect_uri") === "https://cdn.example.com/auth/callback/google";
+      if (ok) res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id_token: idToken }));
+      else res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_grant" }));
+    }
     else if (req.url === "/jwks") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ keys: [idpJwk] }));
     else res.writeHead(404).end();
   });
@@ -114,6 +130,7 @@ async function login(res: Resource, redirect = "/private"): Promise<string> {
     headers: { cookie: `gg_oauth_state=${state}` },
   });
   const session = cookieValue(header(cb, "set-cookie"), "sso_session");
+  expect(tokenRequests.length > 0, "the auth app never redeemed the code at the token endpoint");
   expect(session, `callback: no session (status ${cb.finalResponse.status})`);
   return session;
 }
@@ -174,8 +191,8 @@ for (const variant of ["gate-only", "header", "cookie"] as Variant[]) {
       const session = await login(res);
       const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `sso_session=${session}`, "x-sso-user": "admin" } });
       expect(r.finalResponse.status === 200, `status ${r.finalResponse.status}`);
-      const got = asArray(originSaw(r)["x-sso-user"])[0];
-      expect(got !== "admin", `origin received the spoofed header: ${got}`);
+      const got = asArray(originSaw(r)["x-sso-user"]);
+      expect(!got.some((v) => v.includes("admin")), `origin received the spoofed header: ${JSON.stringify(got)}`);
     });
     await check("a tampered session is refused", async () => {
       const session = await login(res);

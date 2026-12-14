@@ -69,9 +69,11 @@ deploy steps unless all test stages pass. Run order:
 1. **Unit tests** — no wasm needed, runs immediately after install
 2. **Build** — auth-app TS wasm + cdn-filter Rust wasm compiled (one binary each)
 3. **Integration tests** — auth-app, covers all three `SSO_VARIANT` values
-4. **Filter tests** — cdn-filter, covers all three `SSO_VARIANT` values
-5. **E2E tests** — auth-app against a local stub IdP (`SSO_VARIANT=cookie`)
-6. **Deploy** — separate workflows, only reached if all above pass
+4. **Filter tests** — cdn-filter black-box, covers all three `SSO_VARIANT` values
+5. **Filter unit tests** — `cargo test` on the host target, in the compiler image
+6. **Full-flow tests** — cdn-filter in front of auth-app as one resource, all three `SSO_VARIANT` values, local stub IdP
+7. **E2E tests** — auth-app against a local stub IdP (`SSO_VARIANT=cookie`)
+8. **Deploy** — separate workflows, only reached if all above pass
 
 ## Known gaps
 
