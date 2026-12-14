@@ -11,6 +11,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  createResource,
   defineTestSuite,
   runTestSuite,
   runFlow,
@@ -235,6 +236,53 @@ await suite("Blank limits are treated as unset:", ["FASTEDGE_VAR_ENV_MAX_QUERY_D
 await suite("Blank ENDPOINT falls back to /graphql:", ["FASTEDGE_VAR_ENV_ENDPOINT=", "FASTEDGE_VAR_ENV_BLOCKED_FIELDS=__schema"], [
   { name: "/graphql inspected → 403", run: async (r) => blocked(await post(r, "/graphql", gql(INTROSPECTION))) },
 ]);
+
+// Whole-resource checks: the filter in front of the echo origin, which reports the request it got.
+{
+  const dir = await mkdtemp(join(tmpdir(), "graphql-protection-"));
+  tempDirs.push(dir);
+  await writeFile(join(dir, ".env"), ["FASTEDGE_VAR_ENV_BLOCKED_FIELDS=__schema", "FASTEDGE_VAR_ENV_MAX_BODY_SIZE=2000", ""].join("\n"));
+  const resource = await createResource({
+    apps: { filter: { wasm: WASM, dotenv: { enabled: true, path: dir } } },
+    main: { hooks: { onRequestHeaders: "filter", onRequestBody: "filter" }, origin: { url: "built-in" } },
+    request: { url: `${ORIGIN}/graphql` },
+  });
+  const post = (body: string) =>
+    resource.request({ url: `${ORIGIN}/graphql`, method: "POST", headers: JSON_CT, body });
+  console.log("\nResource (filter in front of the echo origin):");
+  const checks: [string, () => Promise<void>][] = [
+    ["an allowed request reaches the origin with its body byte-identical", async () => {
+      const body = gql(OK, { id: 1, name: "é ü ✓" });
+      const r = await post(body);
+      if (r.finalResponse.status !== 200) throw new Error(`status ${r.finalResponse.status}`);
+      const got = JSON.parse(r.origin!.response.body!).reqBody;
+      if (got !== body) throw new Error(`origin received ${String(got).slice(0, 80)}`);
+    }],
+    ["a blocked request never reaches the origin", async () => {
+      const r = await post(gql(INTROSPECTION));
+      if (r.finalResponse.status !== 403) throw new Error(`status ${r.finalResponse.status}`);
+      if (r.origin) throw new Error("origin was reached");
+    }],
+    ["an oversized request never reaches the origin", async () => {
+      const r = await post(gql(OK, { pad: "x".repeat(2500) }));
+      if (r.finalResponse.status !== 403) throw new Error(`status ${r.finalResponse.status}`);
+      if (r.origin) throw new Error("origin was reached");
+    }],
+  ];
+  let failed = 0;
+  for (const [name, run] of checks) {
+    try {
+      await run();
+      console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+    } catch (e) {
+      failed++;
+      console.log(`  \x1b[31m✗\x1b[0m ${name}\n      ${(e as Error).message}`);
+    }
+  }
+  console.log(`  ${checks.length - failed}/${checks.length} passed`);
+  totalFailed += failed;
+  await resource.cleanup();
+}
 
 for (const dir of tempDirs) await rm(dir, { recursive: true, force: true }).catch(() => {});
 console.log("");
