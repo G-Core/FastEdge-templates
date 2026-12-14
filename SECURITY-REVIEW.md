@@ -19,7 +19,8 @@ Run this checklist on any PR that changes:
 
 - a proxy-wasm filter (`*/src/lib.rs` under a `*-filter/` or `cdn-filter/` dir),
 - an auth app or any request/response handling,
-- token, cookie, header, redirect, or request-body logic.
+- token, cookie, header, redirect, or request-body logic,
+- a CI workflow, composite action or lock file (`.github/**`, item 15).
 
 **Agents:** when you add or modify any of the above, check the diff against every
 applicable item below before proposing it. Then do the cross-template check (see
@@ -77,6 +78,18 @@ the check — never fail open (`Action::Continue`).
   (a ticket key, a session key and an API key are never the same value). Both
   sides refuse a weak key (the app returns 500, the filter refuses every session);
   a weak key is never accepted with a warning.
+- **Purpose separation.** A token carries what it is for (a `typ`/purpose claim or a
+  distinct audience) and each verifier checks it, so a one-time ticket, a pending-MFA
+  token and a session are never interchangeable. Distinct keys (above) are the second
+  line, not a substitute.
+- **Federated identity.** The identity is the IdP's stable subject (`sub`, plus the
+  tenant for a multi-tenant IdP), never an email address. An email is used only when
+  the provider's verified flag is present (`email_verified`, `xms_edov`). `state`, the
+  OIDC nonce and the PKCE verifier are bound to the browser that started the flow
+  (a cookie), checked on the callback and used once; the ID token's `iss`, `aud` and
+  nonce are verified. A callback that accepts a `state` it did not issue to this
+  browser is a login CSRF. **Canonical:** `verifiedEmail()` in
+  `edge-sso/auth-app/federation/providers/common.ts`.
 - Secret/token comparisons are constant-time (no early-exit `==` on MACs/codes).
   **Canonical:** `safeEqual` in `edge-totp/otp-app`.
 
@@ -128,6 +141,7 @@ the check — never fail open (`Action::Continue`).
   HEAD, or a POST with `X-HTTP-Method-Override`, can be run as a GET by the
   origin) and a body for **every** method (a GET with a body). A size limit
   applies to what it names: a body limit does not cap an unrelated URL.
+- Compressed, re-encoded, chunked or unusual-`Content-Type` bodies are item 12.
 
 ## 7. Error handling / information disclosure
 
@@ -193,6 +207,96 @@ changes stored state from a form or fetch POST.
   (with `X-Frame-Options: DENY`).
 - **Error text.** Upstream error messages (a KV or API failure) are logged, not
   returned to the caller (item 7).
+
+## 11. Responses: caching, framing, CORS, output encoding
+
+These templates sit on a shared CDN cache and render pages in a browser. Check every
+response a handler or filter produces.
+
+- **Caching.** A response that carries a credential, a `Set-Cookie`, an identity header
+  or any per-user content is `Cache-Control: no-store` (or `private`), so a shared
+  cache cannot serve one visitor's response to another. A response that varies on a
+  request header names it in `Vary`. A filter that adds an identity header to the
+  request must not let the origin's response be cached as if it were public.
+- **Framing and sniffing.** HTML pages send `Content-Security-Policy: frame-ancestors
+  'none'` with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and the right
+  `Content-Type`. This applies to every page, not only the credential pages of item 10:
+  a provider picker or login page can be framed for clickjacking.
+- **CORS.** Never `Access-Control-Allow-Origin: *`, or a reflected `Origin`, together
+  with credentials; a cross-origin allowlist is explicit.
+- **Output encoding.** Every value interpolated into HTML text, an attribute, a script,
+  a URL, a header or Markdown is encoded for that context. Refuse `javascript:`,
+  `data:` and `vbscript:` in a link built from input. Auto-escaping templates do not
+  cover `dangerouslySetInnerHTML`, `href={input}`, inline `<script>` or `style`.
+
+## 12. Same input, two readers
+
+A filter inspects a request that the origin then reads again. Where the two parse it
+differently, the filter's decision does not describe what the origin does.
+
+- **Duplicates.** A repeated header (`Cookie`, `Host`, `Content-Length`,
+  `Authorization`), query parameter, JSON key or cookie name: parsers differ on first
+  versus last. The filter inspects every occurrence or refuses the request.
+- **Same-name cookies.** A cookie name is matched exactly. A second cookie of the same
+  name (set by a sibling subdomain) must not shadow the verified one.
+- **Encodings and content types.** A body the filter cannot parse (`Content-Encoding:
+  gzip`, an unexpected charset) is refused, never skipped. Every `Content-Type` the
+  origin will parse as the same payload (`application/graphql`, form-encoded,
+  `text/plain` carrying JSON) is inspected like the main one.
+- **Framing.** Chunked or streamed bodies, a body larger than the buffer, a request
+  where `end_of_stream` is never seen, a body on a method that normally has none. A
+  hook that cannot see the whole body fails closed, or the limit is documented.
+
+## 13. Fail closed on error
+
+- Every error path of a gate denies. Look for `Action::Continue` / `next()` inside a
+  `catch`, `Err(_) =>`, `.ok()?`, `unwrap_or(default)` and a default that turns a check
+  off. A security boolean that cannot be parsed takes the safe value (a `parseBool`
+  that falls back to `true` is the pattern to look for).
+- A failed dependency (KV unavailable, JWKS fetch failed, JSON parse error, secret
+  missing, clock unreadable) denies or returns a 5xx; it never lets the request
+  through.
+- No panic or trap on attacker input: `unwrap`, `expect`, indexing, slicing a string at
+  a byte offset, arithmetic overflow, `as` casts of lengths and timestamps. A trap in a
+  filter hook must not leave the request unprotected; say what the edge does if known.
+- A check that exists in only one hook (request headers) is repeated, or its absence
+  justified, in the others (body, response).
+
+## 14. Brute force, replay and enumeration
+
+For any endpoint that checks a secret an attacker can guess by trial (OTP, backup code,
+ticket, password).
+
+- An attempt limit keyed on the account or ticket, not only the client address,
+  counted *before* the secret is verified, with an atomic increment where the platform
+  has one (item 10). The counter's key space is bounded (TTL, or a key derived from a
+  validated identity) so an attacker cannot grow storage without limit.
+- A code accepted once is not accepted again inside its validity window (the TOTP step
+  is recorded; a backup code is consumed). The accepted drift (`±N` steps) is bounded
+  and documented.
+- Unknown account, wrong code and locked account are indistinguishable in response and
+  timing, except where the product deliberately says otherwise; if lockout lets anyone
+  lock a victim out, say so in the threat model.
+
+## 15. Workflows and supply chain
+
+Applies to `.github/**` and to lock files.
+
+- Untrusted text (PR title, body, branch name, comment text) is never interpolated
+  into a `run:` script with `${{ }}`; pass it through `env:`. `pull_request_target` or
+  `workflow_run` that checks out PR code while secrets are available is a finding.
+- `permissions:` are the least each workflow or job needs. A secret is available only
+  to the step that uses it, and a step that runs an agent or PR-authored code does not
+  also hold a write token (the split in `security-audit.yml` is the pattern).
+- An agent that reads PR content is read-only, treats that content as data, and its
+  output is redacted before it is posted.
+- A third-party action that receives a secret (vault, deploy actions) is pinned to a
+  commit SHA or an organisation-controlled tag. Self-hosted runners run only trusted
+  triggers (no fork PRs).
+- Lock files are committed and installs are frozen (`pnpm --frozen-lockfile`,
+  `cargo --locked`); no `curl | sh`; build images are pinned.
+- A publish workflow runs only from the default branch and only for its template's
+  paths.
 
 ---
 
