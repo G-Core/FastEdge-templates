@@ -44,7 +44,11 @@ EXCLUDE_RE='/(tests?|__tests__|node_modules|dist|build|target|coverage|examples?
 # unread when only the filters were re-audited).
 # ci_or_src: product source minus noise, plus CI files (never excluded by EXCLUDE_RE:
 # a .github/**/tests/ or build/ folder is still CI).
-ci_or_src() { grep -E "$SRC_RE|$CI_RE" | grep -vE "$EXCLUDE_RE" || true; grep -E "$CI_RE" || true; }
+ci_or_src() {
+  local in; in=$(cat)
+  { printf '%s\n' "$in" | grep -E "$CI_RE"
+    printf '%s\n' "$in" | grep -E "$SRC_RE" | grep -vE "$EXCLUDE_RE" | grep -vE "$CI_RE"; } || true
+}
 mapfile -t ALL_SRC < <(git ls-files | ci_or_src)
 
 FILES=()
