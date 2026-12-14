@@ -49,7 +49,11 @@ async function check(name: string, fn: () => Promise<void>): Promise<void> {
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
-const unchanged = (o: Out, body = HTML) => expect(o.body === body, `body changed: ${o.body.slice(0, 80)}`);
+const HTML_TYPE = "text/html; charset=utf-8";
+const unchanged = (o: Out, body = HTML, type = HTML_TYPE) => {
+  expect(o.body === body, `body changed: ${o.body.slice(0, 80)}`);
+  expect(first(o.headers["content-type"]) === type, `content-type ${first(o.headers["content-type"])}`);
+};
 
 console.log("\nhtml2md:");
 await check("Accept: text/markdown converts an HTML response", async () => {
@@ -65,7 +69,9 @@ await check("script and style content is dropped", async () => {
 });
 await check("Content-Length is removed from a converted response", async () => {
   const o = await run({ ...HTML_ORIGIN, headers: { ...HTML_ORIGIN.headers, "content-length": String(HTML.length) } }, { headers: MD });
-  expect(o.headers["content-length"] === undefined || first(o.headers["content-length"]) !== String(HTML.length), "stale content-length kept");
+  const len = first(o.headers["content-length"]);
+  // Gone, or the length of the converted body (a runner may recompute it); never the origin's.
+  expect(len === "" || len === String(Buffer.byteLength(o.body)), `content-length ${len} for a ${Buffer.byteLength(o.body)}-byte body`);
 });
 await check("no Accept header: the HTML passes through unchanged", async () => unchanged(await run(HTML_ORIGIN, {})));
 await check("Accept: text/html: unchanged", async () => unchanged(await run(HTML_ORIGIN, { headers: { accept: "text/html" } })));
@@ -78,12 +84,11 @@ await check("Accept list that includes text/markdown converts", async () => {
 await check("Accept: text/markdown with a non-utf-8 charset: unchanged", async () =>
   unchanged(await run(HTML_ORIGIN, { headers: { accept: "text/markdown; charset=iso-8859-1" } })));
 await check("origin HTML in a non-utf-8 charset: unchanged", async () =>
-  unchanged(await run({ ...HTML_ORIGIN, headers: { "content-type": "text/html; charset=iso-8859-1" } }, { headers: MD })));
+  unchanged(await run({ ...HTML_ORIGIN, headers: { "content-type": "text/html; charset=iso-8859-1" } }, { headers: MD }), HTML, "text/html; charset=iso-8859-1"));
 await check("a non-HTML response is passed through unchanged", async () => {
   const body = '{"a":1}';
   const o = await run({ headers: { "content-type": "application/json" }, body }, { headers: MD });
-  unchanged(o, body);
-  expect(first(o.headers["content-type"]) === "application/json", `content-type ${first(o.headers["content-type"])}`);
+  unchanged(o, body, "application/json");
 });
 await check("Vary: Convert is added when the origin sends none", async () => {
   expect(first((await run(HTML_ORIGIN, {})).headers["vary"]) === "Convert", "no Vary: Convert");
