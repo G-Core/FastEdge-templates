@@ -608,8 +608,9 @@ function buildApp(authPrefix: string): Hono {
     if (!publicJwk) return unavailable(c, "JWKS", true);
     try {
       return c.json(buildJwks(publicJwk));
-    } catch {
-      return c.json({ error: "Invalid MFA_PROOF_PUBLIC_JWK" }, 500);
+    } catch (err) {
+      console.error(`[jwks] MFA_PROOF_PUBLIC_JWK is invalid: ${err}`);
+      return c.json({ error: "JWKS unavailable" }, 500);
     }
   });
 

@@ -40,3 +40,16 @@ test("a missing KV store id does not name the setting on /activate", async () =>
   const text = await r.text();
   assert.ok(!/KV_STORE_ID|GCORE_API_TOKEN|configured/i.test(text), text);
 });
+
+test("a malformed JWKS setting does not name the variable on the public JWKS route", async () => {
+  saved = {};
+  fe.env.MFA_PROOF_PUBLIC_JWK = "not-json";
+  try {
+    const r = await call(new Request("https://x/auth/totp/.well-known/jwks.json"));
+    assert.equal(r.status, 500);
+    const text = await r.text();
+    assert.ok(!text.includes("MFA_PROOF_PUBLIC_JWK"), text);
+  } finally {
+    delete fe.env.MFA_PROOF_PUBLIC_JWK;
+  }
+});
