@@ -122,7 +122,7 @@ const suites = [
           expect(!out.session, `an excluded provider issued a session (stopped at ${out.stage}, status ${out.status})`);
         },
       },
-      { name: "control: the allowed provider's login still redirects to it", run: async (r: Runner) => { const res = await get(r, "/auth/login/github"); expect(res.status === 302 && res.headers["location"]?.includes("github.com"), `github login ${res.status}`); } },
+      { name: "control: the allowed provider's login still redirects to it", run: async (r: Runner) => { const res = await get(r, "/auth/login/github"); expect(res.status === 302 && new URL(res.headers["location"] ?? "about:blank").hostname === "github.com", `github login ${res.status}`); } },
     ],
   },
   {
