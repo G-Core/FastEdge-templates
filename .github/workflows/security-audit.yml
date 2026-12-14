@@ -57,6 +57,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0 # need base..head for the diff
+          # The agent can read the working tree; do not leave the job token in .git/config.
+          persist-credentials: false
 
       # Run the audit orchestration (script + rubric + corpus) from the base ref,
       # not the PR's copy, so a PR cannot change what executes while secrets are in

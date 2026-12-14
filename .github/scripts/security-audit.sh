@@ -20,6 +20,7 @@ set -uo pipefail
 BASE_SHA="${BASE_SHA:-}"
 HEAD_SHA="${HEAD_SHA:-HEAD}"
 MAX_FILES="${MAX_FILES:-100}"
+[[ "$MAX_FILES" =~ ^[0-9]+$ ]] || MAX_FILES=100 # a malformed cap must not lift the spend bound
 BODY_FILE="audit_body.md"
 rm -f "$BODY_FILE"
 
@@ -41,17 +42,20 @@ EXCLUDE_RE='/(tests?|__tests__|node_modules|dist|build|target|coverage|examples?
 # change must re-check ALL product source, not only the path-gating filters (the
 # auth and TOTP apps, which the filters do not cover, were the files that went
 # unread when only the filters were re-audited).
-mapfile -t ALL_SRC < <(git ls-files | grep -E "$SRC_RE|$CI_RE" | grep -vE "$EXCLUDE_RE" || true)
+# ci_or_src: product source minus noise, plus CI files (never excluded by EXCLUDE_RE:
+# a .github/**/tests/ or build/ folder is still CI).
+ci_or_src() { grep -E "$SRC_RE|$CI_RE" | grep -vE "$EXCLUDE_RE" || true; grep -E "$CI_RE" || true; }
+mapfile -t ALL_SRC < <(git ls-files | ci_or_src)
 
 FILES=()
 if [ -z "$BASE_SHA" ]; then
   # Manual / dispatch run: no diff — audit all tracked source (bounded by the cap
   # below), so a manual recheck covers the TS auth apps too, not just filters.
   echo "Manual run — auditing all tracked source."
-  mapfile -t FILES < <(git ls-files | grep -E "$SRC_RE|$CI_RE" | grep -vE "$EXCLUDE_RE" || true)
+  mapfile -t FILES < <(git ls-files | ci_or_src)
 else
   CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" || true)
-  mapfile -t CHANGED_SRC < <(printf '%s\n' "$CHANGED" | grep -E "$SRC_RE|$CI_RE" | grep -vE "$EXCLUDE_RE" || true)
+  mapfile -t CHANGED_SRC < <(printf '%s\n' "$CHANGED" | ci_or_src)
   FILES+=("${CHANGED_SRC[@]}")
   # A rubric/tooling change also re-audits every filter, on top of changed source.
   if echo "$CHANGED" | grep -qE '^(SECURITY-REVIEW\.md|security/traversal-corpus\.txt|\.github/(workflows/security-audit\.yml|scripts/security-audit\.sh))$'; then
@@ -80,7 +84,7 @@ printf '  %s\n' "${FILES[@]}"
 FILE_LIST=$(printf '%s\n' "${FILES[@]}")
 # Template folders of the audited files (the first path segment), so the agent also
 # reads what each template CLAIMS to do: settings, docs and design notes.
-TEMPLATES=$(printf '%s\n' "${FILES[@]}" | cut -d/ -f1 | sort -u | tr '\n' ' ')
+TEMPLATES=$(printf '%s\n' "${FILES[@]}" | cut -d/ -f1 | grep -v '^\.github$' | sort -u | tr '\n' ' ')
 
 PROMPT=$(cat <<EOF
 You are a security reviewer for a repository of FastEdge edge-proxy templates that

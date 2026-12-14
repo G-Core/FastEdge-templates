@@ -242,7 +242,8 @@ differently, the filter's decision does not describe what the origin does.
 - **Encodings and content types.** A body the filter cannot parse (`Content-Encoding:
   gzip`, an unexpected charset) is refused, never skipped. Every `Content-Type` the
   origin will parse as the same payload (`application/graphql`, form-encoded,
-  `text/plain` carrying JSON) is inspected like the main one.
+  `text/plain` carrying JSON) is inspected like the main one, or refused before it
+  reaches the origin (refusing is fail-closed and is not a finding).
 - **Framing.** Chunked or streamed bodies, a body larger than the buffer, a request
   where `end_of_stream` is never seen, a body on a method that normally has none. A
   hook that cannot see the whole body fails closed, or the limit is documented.
@@ -280,7 +281,8 @@ ticket, password).
 
 ## 15. Workflows and supply chain
 
-Applies to `.github/**` and to lock files.
+Applies to `.github/**`. Lock-file policy is checked here as install flags and as
+files that are committed, not by reading lock-file diffs.
 
 - Untrusted text (PR title, body, branch name, comment text) is never interpolated
   into a `run:` script with `${{ }}`; pass it through `env:`. `pull_request_target` or
