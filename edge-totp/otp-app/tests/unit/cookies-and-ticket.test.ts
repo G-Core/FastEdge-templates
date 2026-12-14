@@ -43,9 +43,30 @@ test("ticketFingerprint is the same for every encoding of one signature", async 
   const last = t[t.length - 1];
   // the final base64url char carries 2 unused bits: flip them for another spelling of the same bytes
   const alt = ALPHA[(ALPHA.indexOf(last) & ~3) | (((ALPHA.indexOf(last) & 3) + 1) & 3)];
-  const variants = [t, t + "=", t + "==", t.slice(0, -1) + alt];
+  // the verifier also tolerates ASCII whitespace in the signature, which shifts the length
+  // arithmetic: every spelling must still land on one key
+  const variants = [
+    t, t + "=", t + "==", t.slice(0, -1) + alt,
+    t + " ", t + "  ", t + "   ", t + "\t\t", t + "\n\n", t + "\r\n ",
+    t.slice(0, -3) + "  " + t.slice(-3), t + "  =",
+  ];
   const prints = await Promise.all(variants.map(ticketFingerprint));
   assert.equal(new Set(prints).size, 1, `fingerprints differ: ${prints.join(" ")}`);
+});
+
+test("ticketFingerprint ignores the base64 alphabet the signature is spelled in", async () => {
+  // jose also accepts '+' and '/' for '-' and '_'. Find a ticket whose signature has either.
+  for (let i = 0; i < 400; i++) {
+    const t = await ticket(`u${i}`);
+    const dot = t.lastIndexOf(".") + 1;
+    const sig = t.slice(dot);
+    if (!/[-_]/.test(sig)) continue;
+    const std = t.slice(0, dot) + sig.replace(/-/g, "+").replace(/_/g, "/");
+    assert.equal(await ticketFingerprint(std), await ticketFingerprint(t));
+    assert.equal(await ticketFingerprint(std + "  "), await ticketFingerprint(t));
+    return;
+  }
+  assert.fail("no signature with '-' or '_' found in 400 tickets");
 });
 
 test("a consumed ticket cannot be replayed with '=' appended", async () => {
@@ -56,6 +77,18 @@ test("a consumed ticket cannot be replayed with '=' appended", async () => {
   const padded = await post("/verify", { t: t + "=", code: await generateCode(SEED, step() + 1) });
   assert.equal(padded.status, 400);
   assert.equal(cookie(padded, "mfa_session").length, 0);
+});
+
+test("a consumed ticket cannot be replayed with trailing whitespace appended", async () => {
+  fe.kv.set("totp:u1", SEED);
+  const t = await ticket("u1");
+  const first = await post("/verify", { t, code: await generateCode(SEED, step()) });
+  assert.equal(first.status, 303);
+  for (const [i, tail] of ["  ", "   ", "\t\t", "\n\n"].entries()) {
+    const again = await post("/verify", { t: t + tail, code: await generateCode(SEED, step() + 1 + i) });
+    assert.equal(again.status, 400, `replay accepted with tail ${JSON.stringify(tail)}`);
+    assert.equal(cookie(again, "mfa_session").length, 0);
+  }
 });
 
 test("two concurrent verifies of one ticket with different valid codes: one session only", async () => {
