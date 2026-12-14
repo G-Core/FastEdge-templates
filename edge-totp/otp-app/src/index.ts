@@ -258,6 +258,18 @@ function buildApp(authPrefix: string): Hono {
 
     const { sub: userId, seed, next } = enrollClaims;
 
+    // The enroll cookie is stateless, so it outlives the enrollment it was
+    // issued for. Re-check here: once a seed exists (written by an earlier
+    // /activate or by /enroll) this cookie must never replace it or mint an
+    // mfa_session — replacing an authenticator requires /enroll force:true.
+    if (isEnrolled(userId, cfg.kvKeyPrefix)) {
+      appendCookie(c, "totp_enroll", "", { maxAge: 0 });
+      return c.json(
+        { message: "Two-factor authentication is already set up. Please log in again." },
+        409,
+      );
+    }
+
     // The enroll page submits the code as JSON via fetch(); a urlencoded
     // fallback covers no-JS / direct posts.
     const contentType = c.req.header("content-type") ?? "";

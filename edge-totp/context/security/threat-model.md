@@ -103,3 +103,8 @@ FastEdge:
   calling `POST {AUTH_PREFIX}/enroll` with `force:true` behind the origin's own
   identity-proofing flow (helpdesk, email re-verification, etc.). No backup codes are
   issued — recovery is the origin's responsibility.
+  `POST /activate` re-checks enrollment before writing, so a `totp_enroll` cookie issued
+  while the account was unenrolled cannot replace a seed that exists by the time it is
+  submitted. **Residual:** the check is read-then-write (the KV REST write has no
+  compare-and-set, reads are eventually consistent per R3), so two truly simultaneous
+  first enrollments for one user can still race; both require the first factor.
