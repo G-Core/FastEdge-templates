@@ -156,12 +156,12 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
       },
     },
     {
-      name: "KNOWN GAP F9: totp_enroll (pending seed, Path=/) is forwarded to the customer origin",
+      name: "totp_enroll is scoped to the auth prefix, and never forwarded to the customer origin",
       async run(res, ctx) {
         const a = await res.request({ url: `${HOST}/auth/totp/activate?t=${await ticket("bob")}` });
         const set = cookiesSet(a).find((c) => c.startsWith("totp_enroll="));
         expect(set, `no totp_enroll cookie (status ${a.finalResponse.status})`);
-        expect(/;\s*Path=\/(;|$)/i.test(set!), `cookie attributes: ${set!.replace(/=[^;]+/, "=<jwt>")}`);
+        expect(/;\s*Path=\/auth\/totp(;|$)/i.test(set!), `cookie attributes: ${set!.replace(/=[^;]+/, "=<jwt>")}`);
         const v = await res.request({
           url: `${HOST}/auth/totp/verify`,
           method: "POST",
@@ -169,9 +169,11 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
           body: JSON.stringify({ t: await ticket("mallory"), code: await totp(SEEDS.mallory) }),
         });
         const mfa = cookieValue(cookiesSet(v), "mfa_session");
-        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `mfa_session=${mfa}; totp_enroll=${cookieValue([set!], "totp_enroll")}` } });
+        // a cookie issued before the scoping (Path=/) is still sent to every path: the filter must drop it
+        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `mfa_session=${mfa}; totp_enroll=${cookieValue([set!], "totp_enroll")}; theme=dark` } });
         expect(r.finalResponse.status === 200, `status ${r.finalResponse.status}`);
-        expect(asArray(originSaw(r).cookie).join(";").includes("totp_enroll="), "totp_enroll was stripped (gap closed)");
+        const seen = asArray(originSaw(r).cookie).join(";");
+        expect(!seen.includes("totp_enroll") && seen.includes("theme=dark"), `origin saw cookie "${seen}"`);
       },
     },
     {
@@ -195,7 +197,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
       },
     },
     {
-      name: "KNOWN GAP F11: a consumed ticket with '=' appended is accepted again",
+      name: "a consumed ticket cannot be replayed with '=' appended",
       async run(res, ctx) {
         const t = await ticket("victim");
         const verify = async (tok: string, step: number) =>
@@ -205,7 +207,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         const padded = await verify(t + "=", 1);
         expect(first.finalResponse.status === 303, `first ${first.finalResponse.status}`);
         expect(replay.finalResponse.status === 400, `replay ${replay.finalResponse.status}`);
-        expect(padded.finalResponse.status === 303, `padded ${padded.finalResponse.status} (gap closed?)`);
+        expect(padded.finalResponse.status === 400 && !cookieValue(cookiesSet(padded), "mfa_session"), `padded ${padded.finalResponse.status}`);
       },
     },
   {

@@ -64,8 +64,28 @@ async function setMfaCookies(
   }
 }
 
+// The pending-enrolment cookie carries the unconfirmed seed. It is scoped to the
+// auth prefix so the browser never sends it to the customer's own pages. Cookies
+// issued before that scoping were Path=/, so clearing covers both paths.
+const ENROLL_COOKIE = "totp_enroll";
+function clearEnrollCookie(c: Context, authPrefix: string): void {
+  for (const path of [authPrefix, "/"]) {
+    appendCookie(c, ENROLL_COOKIE, "", { maxAge: 0, path });
+  }
+}
+
 function buildApp(authPrefix: string): Hono {
   const app = new Hono();
+
+  // Every response here carries a credential, a one-time ticket or a pending
+  // seed: never cache it, and never let another site frame it (clickjacking a
+  // login or enrolment page). X-Frame-Options covers browsers without CSP 3.
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("Cache-Control", "no-store");
+    c.header("Content-Security-Policy", "frame-ancestors 'none'");
+    c.header("X-Frame-Options", "DENY");
+  });
 
   // --- Health ---
   app.get("/health", (c) => c.json({ ok: true }));
@@ -213,7 +233,10 @@ function buildApp(authPrefix: string): Hono {
       secrets.handoffKey,
       cfg.enrollTtl,
     );
-    appendCookie(c, "totp_enroll", enrollToken, { maxAge: cfg.enrollTtl });
+    appendCookie(c, ENROLL_COOKIE, enrollToken, {
+      maxAge: cfg.enrollTtl,
+      path: authPrefix,
+    });
 
     return c.html(
       renderEnrollPage({
@@ -239,7 +262,7 @@ function buildApp(authPrefix: string): Hono {
       return c.text("Self-service enrollment is disabled.", 403);
     if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
 
-    const enrollToken = getCookie(c, "totp_enroll");
+    const enrollToken = getCookie(c, ENROLL_COOKIE);
     if (!enrollToken)
       return c.text(
         "Enrollment session missing or expired — please log in again",
@@ -263,7 +286,7 @@ function buildApp(authPrefix: string): Hono {
     // /activate or by /enroll) this cookie must never replace it or mint an
     // mfa_session — replacing an authenticator requires /enroll force:true.
     if (isEnrolled(userId, cfg.kvKeyPrefix)) {
-      appendCookie(c, "totp_enroll", "", { maxAge: 0 });
+      clearEnrollCookie(c, authPrefix);
       return c.json(
         { message: "Two-factor authentication is already set up. Please log in again." },
         409,
@@ -362,7 +385,7 @@ function buildApp(authPrefix: string): Hono {
     }
 
     // Clear enrollment cookie
-    appendCookie(c, "totp_enroll", "", { maxAge: 0 });
+    clearEnrollCookie(c, authPrefix);
 
     // Issue mfa_session + optional Profile B proof (same as /verify)
     if (!secrets.mfaSessionKey)
@@ -515,10 +538,25 @@ function buildApp(authPrefix: string): Hono {
     if (!secrets.mfaSessionKey)
       return c.text("MFA_SESSION_KEY not configured", 503);
 
-    // Consume the ticket so it cannot be replayed after this success. TTL
-    // covers the handoff ticket's absolute max age (verifyHandoffTicket caps
+    // Claim the ticket atomically: incr is a single step, so two requests that
+    // both passed the exists() check above (each with a different valid code)
+    // race here and exactly one wins. Only the winner is issued a session.
+    // TTL covers the handoff ticket's absolute max age (verifyHandoffTicket caps
     // maxTokenAge at 10 min). POP-local best-effort like the guards above.
-    await Cache.set(ticketKey, "1", { ttl: 600 });
+    const claim = await Cache.incr(ticketKey);
+    if (claim === 1) {
+      await Cache.expire(ticketKey, { ttl: 600 });
+    } else {
+      return c.html(
+        renderChallengePage({
+          formAction: `${authPrefix}/verify`,
+          ticket,
+          error: "expired",
+          ...branding,
+        }),
+        400,
+      );
+    }
 
     await setMfaCookies(c, cfg, secrets, userId, "verify");
 
@@ -534,6 +572,7 @@ function buildApp(authPrefix: string): Hono {
     const dest = validateRedirect(c.req.query("redirect") ?? "/");
     appendCookie(c, cfg.mfaSessionCookie, "", { maxAge: 0 });
     appendCookie(c, cfg.mfaProofCookie, "", { maxAge: 0 });
+    clearEnrollCookie(c, authPrefix);
     return c.redirect(dest, 302);
   });
 

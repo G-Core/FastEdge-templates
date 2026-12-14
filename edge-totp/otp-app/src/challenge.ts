@@ -3,7 +3,7 @@ import { escapeHtml, brandingChrome } from "./lib/html.js";
 function errorMessage(error: string): string {
   switch (error) {
     case "invalid": return "Incorrect code — please try again.";
-    case "locked":  return "Too many failed attempts. Please restart.";
+    case "locked":  return "Too many failed attempts. Please wait a few minutes and try again.";
     case "expired": return "Session expired. Please restart.";
     default:        return "Something went wrong. Please try again.";
   }

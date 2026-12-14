@@ -57,18 +57,24 @@ export async function verifyHandoffTicket(
 }
 
 /**
- * Stable, unguessable fingerprint of a handoff ticket, derived from its
- * signature segment. Used as a Cache key to enforce single-use: the signature
- * is unique per minted ticket, so two distinct tickets never collide and the
- * same ticket always maps to the same key. We hash it (rather than use the raw
- * signature) to keep the cache key short and bounded.
+ * Stable fingerprint of a handoff ticket, derived from the *decoded* signature
+ * bytes. Used as a Cache key to enforce single-use. The signature is unique per
+ * minted ticket, but one signature has several valid spellings (`=` padding and
+ * the unused trailing bits of the last base64url character are both tolerated
+ * by the verifier), so hashing the text would let a consumed ticket come back
+ * under a different key. Hashing the bytes gives every spelling the same key.
  */
 export async function ticketFingerprint(token: string): Promise<string> {
   const sig = token.slice(token.lastIndexOf(".") + 1);
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(sig),
-  );
+  const b64 = sig.replace(/=+$/, "").replace(/-/g, "+").replace(/_/g, "/");
+  let bytesIn: Uint8Array;
+  try {
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    bytesIn = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  } catch {
+    bytesIn = new TextEncoder().encode(sig); // unreachable for a verified ticket
+  }
+  const digest = await crypto.subtle.digest("SHA-256", bytesIn);
   const bytes = new Uint8Array(digest);
   let hex = "";
   for (let i = 0; i < bytes.length; i++) {
