@@ -38,6 +38,9 @@ const EXPECTED_ALG: &str = "HS256";
 const ENROLL_COOKIE: &str = "totp_enroll";
 // An HS256 key shorter than this can be brute-forced offline from one token.
 const MIN_KEY_BYTES: usize = 32;
+// The .env.example placeholder starts with this; it is public, so a key that still
+// has it is as good as no key. otp-app refuses it too (same rule on both sides).
+const PLACEHOLDER_PREFIX: &str = "change-me";
 // Forward clock-skew tolerance for the iat check. A token we sign should never
 // carry an issued-at in the future; allow a small skew between otp-app and the
 // edge before treating a future iat as a fault and failing closed.
@@ -59,12 +62,17 @@ impl HttpContext for OtpGuard {
 
         // Bypass the totp-app paths (challenge, verify, enroll, JWKS) and /health.
         // Gating these would redirect-loop the TOTP flow.
-        if is_bypass_path(&full_path, &auth_prefix) {
-            return Action::Continue;
-        }
-
         let cookie_name = env::var("MFA_SESSION_COOKIE")
             .unwrap_or_else(|_| DEFAULT_COOKIE.to_string());
+        if is_bypass_path(&full_path, &auth_prefix) {
+            // otp-app's own routes need totp_enroll. Every other bypassed path
+            // (/health, the bare prefix) can reach the customer origin, which must
+            // not see the session or the pending-enrolment cookie.
+            if !is_app_route(&full_path, &auth_prefix) {
+                self.strip_gate_cookies(&cookie_name);
+            }
+            return Action::Continue;
+        }
         let login_url = env::var("MFA_LOGIN_URL").unwrap_or_default();
 
         let cookie_header = self.get_http_request_header("cookie").unwrap_or_default();
@@ -111,16 +119,22 @@ impl HttpContext for OtpGuard {
         // Strip the session cookie so the origin never sees the raw token, and the
         // pending-enrolment cookie (it carries an unconfirmed seed and is only
         // meaningful to the auth prefix, which never reaches this point).
-        match strip_cookies(&cookie_header, &[cookie_name.as_str(), ENROLL_COOKIE]) {
-            Some(stripped) => self.set_http_request_header("cookie", Some(&stripped)),
-            None => self.set_http_request_header("cookie", None),
-        }
+        self.strip_gate_cookies(&cookie_name);
 
         Action::Continue
     }
 }
 
 impl OtpGuard {
+    /// Remove the session cookie and the pending-enrolment cookie from the request.
+    fn strip_gate_cookies(&mut self, cookie_name: &str) {
+        let Some(header) = self.get_http_request_header("cookie") else { return };
+        match strip_cookies(&header, &[cookie_name, ENROLL_COOKIE]) {
+            Some(stripped) => self.set_http_request_header("cookie", Some(&stripped)),
+            None => self.set_http_request_header("cookie", None),
+        }
+    }
+
     fn deny(&mut self, full_path: &str, login_url: &str, reason: &str) -> Action {
         println!("otp_guard: denied — {reason}");
         if login_url.is_empty() {
@@ -159,6 +173,13 @@ fn is_bypass_path(full_path: &str, auth_prefix: &str) -> bool {
     path == "/health"
         || path == auth_prefix
         || path.starts_with(&format!("{auth_prefix}/"))
+}
+
+/// A bypassed path that otp-app serves (`AUTH_PREFIX/...`), as opposed to /health or
+/// the bare prefix, which go to the customer origin. Call after `is_bypass_path`.
+fn is_app_route(full_path: &str, auth_prefix: &str) -> bool {
+    let path = full_path.split('?').next().unwrap_or(full_path);
+    path.starts_with(&format!("{auth_prefix}/"))
 }
 
 /// Decide whether a path is too risky to exempt from the OTP check. We exempt
@@ -206,7 +227,7 @@ fn strip_cookies(header: &str, names: &[&str]) -> Option<String> {
 }
 
 fn key_is_strong(key: &str) -> bool {
-    key.len() >= MIN_KEY_BYTES
+    key.len() >= MIN_KEY_BYTES && !key.starts_with(PLACEHOLDER_PREFIX)
 }
 
 struct JwtClaims {
@@ -252,7 +273,7 @@ fn verify_jwt(token: &str) -> Result<JwtClaims, &'static str> {
         return Err("missing session key");
     }
     if !key_is_strong(&key) {
-        println!("otp_guard: MFA_SESSION_KEY is shorter than {MIN_KEY_BYTES} bytes");
+        println!("otp_guard: MFA_SESSION_KEY is shorter than {MIN_KEY_BYTES} bytes or still the placeholder");
         return Err("session key too short");
     }
     verify_hs256(message, &sig_bytes, &key)?;
@@ -428,5 +449,21 @@ mod tests {
         assert!(!key_is_strong(""));
         assert!(!key_is_strong(&"k".repeat(31)));
         assert!(key_is_strong(&"k".repeat(32)));
+    }
+
+    #[test]
+    fn the_example_placeholder_is_refused() {
+        // 33 bytes: long enough, but public.
+        assert!(!key_is_strong("change-me-to-a-long-random-string"));
+        assert!(!key_is_strong(&format!("change-me{}", "x".repeat(40))));
+        assert!(key_is_strong("a-real-key-that-is-long-enough-to-pass-1234"));
+    }
+
+    #[test]
+    fn only_paths_under_the_prefix_are_app_routes() {
+        assert!(is_app_route("/auth/totp/challenge?t=1", "/auth/totp"));
+        assert!(!is_app_route("/health", "/auth/totp"));
+        assert!(!is_app_route("/auth/totp", "/auth/totp"));
+        assert!(!is_app_route("/auth/totpx", "/auth/totp"));
     }
 }

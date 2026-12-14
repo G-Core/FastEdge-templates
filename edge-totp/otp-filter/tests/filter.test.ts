@@ -252,6 +252,42 @@ await suite(
     { name: "/health bypassed → Continue", run: async (runner) => assertContinue(await runFlow(runner, { url: "https://cdn.example.com/health", requestHeaders: {} })) },
     { name: "/auth/totp/challenge bypassed → Continue", run: async (runner) => assertContinue(await runFlow(runner, { url: "https://cdn.example.com/auth/totp/challenge?t=abc", requestHeaders: {} })) },
     {
+      name: "/health bypass does not forward the session or pending-enrolment cookie",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: "https://cdn.example.com/health",
+          requestHeaders: { cookie: `app_sid=abc; totp_enroll=pending.seed.jwt; ${DEFAULT_COOKIE}=${validJwt}; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "app_sid=abc; theme=dark") throw new Error(`expected cookie 'app_sid=abc; theme=dark', got ${JSON.stringify(sent)}`);
+      },
+    },
+    {
+      name: "the bare auth prefix (served by the origin, not otp-app) does not forward them either",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: "https://cdn.example.com/auth/totp",
+          requestHeaders: { cookie: `totp_enroll=pending.seed.jwt; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "theme=dark") throw new Error(`expected cookie 'theme=dark', got ${JSON.stringify(sent)}`);
+      },
+    },
+    {
+      name: "otp-app routes keep the pending-enrolment cookie (activation needs it)",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: "https://cdn.example.com/auth/totp/activate",
+          requestHeaders: { cookie: `totp_enroll=pending.seed.jwt; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "totp_enroll=pending.seed.jwt; theme=dark") throw new Error(`cookie was changed: ${JSON.stringify(sent)}`);
+      },
+    },
+    {
       name: "traversal /auth/totp/../admin is GATED despite prefix match → 302",
       run: async (runner) => assertStatus(await runFlow(runner, { url: "https://cdn.example.com/auth/totp/../admin", requestHeaders: {} }), 302),
     },
@@ -287,6 +323,27 @@ await suite(
     { name: "iss mismatch → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(await mint(3600, { aud: AUDIENCE, iss: "https://evil.example.com" })) }), 302) },
     { name: "aud array containing configured value → Continue", run: async (runner) => assertContinue(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(await mint(3600, { aud: [OTHER_AUDIENCE, AUDIENCE], iss: ISSUER })) })) },
     { name: "no aud claim while MFA_AUDIENCE required → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(await mint(3600, { iss: ISSUER })) }), 302) },
+  ],
+);
+
+// --- The .env.example placeholder is not a key --------------------------------
+// 33 bytes, so it passes the length rule; it is public, so a token signed with it
+// must not open the gate (otp-app refuses the same value).
+const PLACEHOLDER_KEY = "change-me-to-a-long-random-string";
+const placeholderJwt = await new SignJWT({ sub: "user-123", amr: ["otp"], aud: AUDIENCE })
+  .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+  .setIssuedAt(Math.floor(Date.now() / 1000))
+  .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
+  .sign(bytes(PLACEHOLDER_KEY));
+await suite(
+  "MFA_SESSION_KEY still set to the placeholder:",
+  [
+    `FASTEDGE_VAR_SECRET_MFA_SESSION_KEY=${PLACEHOLDER_KEY}`,
+    `FASTEDGE_VAR_ENV_MFA_AUDIENCE=${AUDIENCE}`,
+    `FASTEDGE_VAR_ENV_MFA_LOGIN_URL=${LOGIN_URL}`,
+  ],
+  [
+    { name: "a token signed with the public placeholder is refused → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(placeholderJwt) }), 302) },
   ],
 );
 
