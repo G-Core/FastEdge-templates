@@ -208,21 +208,46 @@ fn normalize_path(raw: &str) -> String {
 }
 
 /// Whether `raw` (the request path, query string attached) addresses `endpoint`.
-/// A NUL or control character may end the whole path for an origin that
-/// truncates there, or be dropped by one that strips it, so the path is also
-/// compared cut at its first control character. Either reading matching is
-/// enough: the only cost of a false match is an extra inspection.
+/// An origin may treat a NUL or control character three ways: end the whole path
+/// there, drop it, or keep it as a segment of its own, and it may resolve `.`/`..`
+/// before or after decoding. Each reading is compared; any one matching is enough,
+/// because the only cost of a false match is an extra inspection.
 fn is_endpoint(raw: &str, endpoint: &str) -> bool {
     let want = normalize_path(endpoint);
-    if normalize_path(raw) == want {
+    let path = raw.split(['?', '#']).next().unwrap_or("");
+    reads_as(path, &want) || reads_as(&resolve_raw_dots(path), &want)
+}
+
+/// One reading of `path`: normalised, cut at its first control character, or with
+/// control characters dropped.
+fn reads_as(path: &str, want: &str) -> bool {
+    if normalize_path(path) == want {
         return true;
     }
-    let path = raw.split(['?', '#']).next().unwrap_or("");
     let decoded = decode_stable(path);
-    match decoded.find(|c: char| c.is_control()) {
-        Some(i) => normalize_path(&decoded[..i]) == want,
-        None => false,
+    if let Some(i) = decoded.find(|c: char| c.is_control()) {
+        if normalize_path(&decoded[..i]) == want {
+            return true;
+        }
     }
+    let dropped: String = decoded.chars().filter(|c| !c.is_control()).collect();
+    normalize_path(&dropped) == want
+}
+
+/// Resolve literal `.` and `..` segments before any decoding, for an origin that
+/// does so (`/graphql/a/%00/../..` is then `/graphql`, with `%00` as a segment).
+fn resolve_raw_dots(path: &str) -> String {
+    let mut segments: Vec<&str> = Vec::new();
+    for seg in path.split(['/', '\\']) {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            s => segments.push(s),
+        }
+    }
+    format!("/{}", segments.join("/"))
 }
 
 /// Percent-decode repeatedly until the string stops changing. A single pass
@@ -700,5 +725,25 @@ impl HttpContext for HttpGraphQL {
         }
 
         Action::Continue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_characters_dropped_by_the_origin_still_match() {
+        assert!(is_endpoint("/gra%00phql", "/graphql"));
+        assert!(is_endpoint("/gra%0aphql?x=1", "/graphql"));
+        assert!(!is_endpoint("/gra%00phqlx", "/graphql"));
+    }
+
+    #[test]
+    fn dot_segments_resolved_before_decoding_still_match() {
+        // %00 is a segment of its own that ".." removes, then ".." removes "a".
+        assert!(is_endpoint("/graphql/a/%00/../..", "/graphql"));
+        assert!(is_endpoint("/x/%00/../../graphql", "/graphql"));
+        assert!(!is_endpoint("/other/a/%00/../..", "/graphql"));
     }
 }

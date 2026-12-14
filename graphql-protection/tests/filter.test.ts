@@ -200,6 +200,13 @@ await suite(
       name: `path /graphql${suffix} → inspected (403)`,
       run: async (r: Runner) => blocked(await post(r, `/graphql${suffix}`, gql(INTROSPECTION))),
     })),
+    // An origin that drops control characters still reaches the endpoint. (Dot
+    // segments resolved before decoding are covered by the native unit tests: the
+    // runner resolves them in the URL before the request is sent.)
+    ...["/gra%00phql", "/gra%0aphql"].map((path) => ({
+      name: `path ${path} → inspected (403)`,
+      run: async (r: Runner) => blocked(await post(r, path, gql(INTROSPECTION))),
+    })),
     // A NUL that an origin strips instead of truncating at must not hide the endpoint.
     { name: "path /%00/graphql → inspected (403)", run: async (r) => blocked(await post(r, "/%00/graphql", gql(INTROSPECTION))) },
     { name: "path /other%00/graphql → not the endpoint → allowed or inspected, never 5xx", run: async (r) => { const f = await post(r, "/other%00/graphql", gql(INTROSPECTION)); if (f.finalResponse.status >= 500) throw new Error("5xx"); } },

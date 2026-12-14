@@ -1,6 +1,6 @@
-In CDN resource configuration assign the application to `On request body`.
+In CDN resource configuration assign the application to both `On request headers` and `On request body`. The headers hook reads a `query` in the URL (including a `HEAD`, or a `POST` with `X-HTTP-Method-Override: GET`), so a deployment that only has `On request body` leaves those requests unchecked. If you are upgrading from a version that asked for `On request body` only, add `On request headers`.
 
-Set `ENDPOINT` to the path of your GraphQL endpoint (default `/graphql`). Only `POST` requests to this path are inspected; everything else passes through. The path is matched after normalisation, so variants such as `/graphql?x=1`, `/graphql/` or `/GraphQL` are inspected too.
+Set `ENDPOINT` to the path of your GraphQL endpoint (default `/graphql`). Every request to this path is inspected: the body of any request that has one, and the `query` in the URL of any request. Other paths pass through. The path is matched after normalisation, so variants such as `/graphql?x=1`, `/graphql/` or `/GraphQL` are inspected too.
 
 Enable the checks you need — any limit left unset is not enforced:
 

@@ -6,7 +6,7 @@ Proxy-Wasm template that inspects GraphQL requests at the edge and rejects abusi
 
 ## What It Does
 
-The filter runs in HTTP request body context. For `POST` requests whose path matches `ENDPOINT` (see [Endpoint matching](#endpoint-matching)), it buffers the body, parses it as GraphQL and applies the configured checks. Other requests pass through untouched.
+The filter runs in two hooks, and the application must be attached to both: **On request headers** (reads the `query` in the URL) and **On request body** (buffers the body). For requests whose path matches `ENDPOINT` (see [Endpoint matching](#endpoint-matching)), it parses the GraphQL and applies the configured checks. Other requests pass through untouched. Attaching only the body hook leaves a `HEAD` or method-override request with a URL `query` unchecked; if you are upgrading from a deployment that used the body hook alone, add the headers hook.
 
 Supported request encodings (by `Content-Type`):
 
@@ -44,7 +44,7 @@ Behavior is controlled through environment variables. Every limit is optional; u
 
 ## Endpoint matching
 
-The CDN passes the request path to the filter un-normalised, with the query string attached. To stop variants from skipping inspection, both the request path and `ENDPOINT` are normalised before comparing: the query string is dropped, percent-encoding is decoded, anything after `;`, `?`, `#`, a NUL, a space or another control character within a segment is removed (`/api;v=1/graphql` → `/api/graphql`, `/x%3F/../graphql` → `/graphql`), `\` is treated as `/`, empty, `.` and `..` segments are resolved, a trailing slash is removed, and the result is lower-cased. A path with a NUL or other control character is also compared cut at the first such character, for an origin that truncates the whole path there. So `/graphql?x=1`, `/graphql/`, `//graphql`, `/GraphQL`, `/%67raphql` and `/api/../graphql` are all inspected as `/graphql`.
+The CDN passes the request path to the filter un-normalised, with the query string attached. To stop variants from skipping inspection, both the request path and `ENDPOINT` are normalised before comparing: the query string is dropped, percent-encoding is decoded, anything after `;`, `?`, `#`, a NUL, a space or another control character within a segment is removed (`/api;v=1/graphql` → `/api/graphql`, `/x%3F/../graphql` → `/graphql`), `\` is treated as `/`, empty, `.` and `..` segments are resolved, a trailing slash is removed, and the result is lower-cased. A path with a NUL or other control character is also compared cut at the first such character (an origin that truncates the whole path there) and with those characters removed (an origin that drops them), and `.`/`..` segments are also resolved before decoding, so `/graphql/a/%00/../..` is inspected as `/graphql`. So `/graphql?x=1`, `/graphql/`, `//graphql`, `/GraphQL`, `/%67raphql` and `/api/../graphql` are all inspected as `/graphql`.
 
 This matches more broadly than most origins route. That is intentional: an extra match only means a request body gets inspected.
 
