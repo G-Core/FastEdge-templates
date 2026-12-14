@@ -130,7 +130,7 @@ async function main() {
       "FASTEDGE_VAR_SECRET_IDP_CERT=-----BEGIN CERTIFICATE-----\\nfake\\n-----END CERTIFICATE-----",
       "FASTEDGE_VAR_ENV_SP_ENTITY_ID=https://auth.example.com",
       "FASTEDGE_VAR_ENV_SP_ACS_URL=https://auth.example.com/auth/callback",
-      "FASTEDGE_VAR_SECRET_SESSION_SECRET=e2e-test-session-secret",
+      "FASTEDGE_VAR_SECRET_SESSION_SECRET=e2e-test-session-secret-0123456789abcdef",
       `FASTEDGE_VAR_SECRET_SESSION_SIGNING_KEY=${signingKeyB64}`,
       `FASTEDGE_VAR_ENV_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}`,
       "FASTEDGE_VAR_SECRET_GOOGLE_CLIENT_SECRET=test-google-secret",

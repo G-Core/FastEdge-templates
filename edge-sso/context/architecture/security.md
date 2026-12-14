@@ -127,6 +127,8 @@ sessions (see "Audience binding").
 
 ## Operational notes
 
+- `SESSION_SECRET` must be at least 32 bytes and not the `.env.example` placeholder: the auth-app answers every route with 500 and the HS256 filter (gate-only, header) refuses every session otherwise. A short HS256 key can be brute-forced offline from one captured token. `SESSION_SIGNING_KEY` (ES256) is a private key, so no length rule applies.
+- The filter requires `exp`, a numeric `iat` and a non-empty `sub` on every session (the auth-app always sets them), treats DEL like other control bytes when deciding whether a path may bypass the gate, and refuses a path carrying one.
 - Use a distinct `SESSION_SECRET` / signing key **and** a distinct `SSO_AUDIENCE`
   per deployment unless you intend to share sessions.
 - Set `MICROSOFT_TENANT` to your tenant (or `MICROSOFT_ALLOWED_TENANTS`) — do not

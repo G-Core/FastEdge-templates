@@ -47,7 +47,7 @@ async function envDir(allowlist: string): Promise<string> {
     [
       "FASTEDGE_VAR_ENV_SSO_VARIANT=cookie",
       `FASTEDGE_VAR_ENV_SSO_PROVIDERS=${allowlist}`,
-      "FASTEDGE_VAR_SECRET_SESSION_SECRET=allowlist-test-session-secret",
+      "FASTEDGE_VAR_SECRET_SESSION_SECRET=allowlist-test-session-secret-0123456789abcd",
       `FASTEDGE_VAR_SECRET_SESSION_SIGNING_KEY=${signingKeyB64}`,
       "FASTEDGE_VAR_ENV_SSO_AUDIENCE=https://app.example.com",
       // every provider configured

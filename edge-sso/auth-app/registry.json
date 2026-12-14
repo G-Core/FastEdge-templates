@@ -29,7 +29,7 @@
       "name": "SESSION_SECRET",
       "data_type": "secret",
       "mandatory": true,
-      "descr": "Random 32-byte base64url string. Signs OAuth/SAML flow cookies in every variant; also signs HS256 session tokens when SSO_VARIANT is gate-only or header — so the CDN filter needs the same value in those variants.",
+      "descr": "Random 32-byte base64url string (at least 32 bytes: a shorter value makes the app return 500 and the filter refuse every session). Signs OAuth/SAML flow cookies in every variant; also signs HS256 session tokens when SSO_VARIANT is gate-only or header — so the CDN filter needs the same value in those variants.",
       "metadata": "{}"
     },
     {

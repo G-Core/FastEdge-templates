@@ -13,6 +13,8 @@ import { handleMicrosoftLogin, handleMicrosoftCallback } from "./providers/micro
 import { handleFacebookLogin, handleFacebookCallback } from "./providers/facebook";
 import { handleSamlLogin, handleSamlCallback } from "./saml/handlers";
 import { requireEs256SigningKey, requireHs256Secret } from "../session/key.js";
+import { sessionSecretProblem } from "../session/secret.js";
+import { getSecret } from "fastedge::secret";
 
 export interface AuthAppOptions {
   /** Identity-delivery variant this template represents. */
@@ -54,6 +56,17 @@ export function createAuthApp(options: AuthAppOptions): Hono {
       }
       return handler(c);
     };
+
+  // A weak or placeholder SESSION_SECRET stops the app serving (500) rather than
+  // letting it sign state cookies and sessions with a guessable key.
+  app.use("*", async (c, next) => {
+    const problem = sessionSecretProblem(getSecret("SESSION_SECRET"));
+    if (problem) {
+      console.error(`[config] ${problem}`);
+      return c.text("Server misconfigured: see the app log.", 500);
+    }
+    return next();
+  });
 
   const chooserHandler = (c: Context) => {
     const { providers, allowedOrigins } = resolveRuntimeConfig();

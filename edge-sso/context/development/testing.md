@@ -13,6 +13,7 @@ all three `SSO_VARIANT` values — tests exercise the variant axis by setting
 | `auth-app` | `test:unit` | federation/session code — token (HS256+ES256), SAML response/XSW + weak-alg rejection, OAuth common, OIDC (Google/Microsoft incl. tenant allowlist), claims, redirect | **131** |
 | `auth-app` | `test` | integration (`app.test.ts`): SAML login/callback, redirect sanitization, logout, JWKS endpoint (all under `SSO_VARIANT=cookie`), plus gate-only/header variant smoke | **31** |
 | `auth-app` | `test:e2e` | e2e per OAuth provider (github, google, microsoft, facebook) against a local stub IdP, plus `provider-allowlist` (every provider configured, `SSO_PROVIDERS` narrows it: excluded providers are unreachable, a full excluded login issues no session) | 5 |
+| `cdn-filter` | `test:unit` | native `cargo test` of the pure checks: required `iat`/`sub`, `exp`/`nbf`, DEL in the path guard, weak-secret rule | 7 |
 | `cdn-filter` | `test` | gate + ES256 + HS256 + aud/iss + fail-closed audience + fail-closed `SSO_VARIANT` + alg-pin + cookie-strip + header-inject + per-claim + spoof-strip, each run once per applicable `SSO_VARIANT` | **78** |
 
 ## Running
