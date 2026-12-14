@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "cargo build --release && mkdir -p wasm && cp target/wasm32-wasip1/release/sso_guard.wasm wasm/sso_guard.wasm",
-    "test": "node --import=tsx/esm tests/filter.test.ts"
+    "test": "node --import=tsx/esm tests/filter.test.ts",
+    "test:unit": "cargo test --target x86_64-unknown-linux-gnu"
   },
   "devDependencies": {
     "@gcoredev/fastedge-test": "catalog:",
