@@ -32,6 +32,11 @@ on:
       - ".github/workflows/security-audit.yml"
       - ".github/scripts/security-audit.sh"
   workflow_dispatch:
+  # Whole-tree audit, weekly: a PR audit only reads files the PR changes, so code that
+  # no later PR touches is never re-read. This run audits all tracked source and
+  # publishes the result as the job summary and an artifact (there is no PR to comment on).
+  schedule:
+    - cron: "0 5 * * 1"
 
 permissions:
   contents: read
@@ -42,7 +47,7 @@ jobs:
     name: Advisory security audit
     runs-on: [self-hosted, ubuntu-22-04, regular]
     # Same-repo PRs (and manual runs) only — fork PRs have no Vault token.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
     steps:
       - name: Checkout code
@@ -102,7 +107,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ steps.creds.outputs.ANTHROPIC_API_KEY }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.sha }}
-          MAX_FILES: "60"
+          MAX_FILES: "100"
         run: bash .github/scripts/security-audit.sh
 
       # Post step: holds GH_TOKEN but runs no agent. Posts the redacted result.
@@ -112,3 +117,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR_NUMBER" --body-file audit_body.md || echo "Comment post failed (non-fatal)."
+
+      # Scheduled and manual runs have no PR: publish the findings as the job summary and
+      # keep them as an artifact. No secrets here, no agent.
+      - name: Publish audit summary
+        if: ${{ github.event_name != 'pull_request' && hashFiles('audit_body.md') != '' }}
+        run: cat audit_body.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep audit result
+        if: ${{ github.event_name != 'pull_request' && hashFiles('audit_body.md') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit
+          path: audit_body.md
+          retention-days: 90
