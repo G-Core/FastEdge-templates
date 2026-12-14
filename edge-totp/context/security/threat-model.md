@@ -80,6 +80,13 @@ path.
 - The pending-enrolment `totp_enroll` cookie (it holds an unconfirmed seed) is scoped to
   `Path={AUTH_PREFIX}`, cleared on `/activate` success and on `/logout`, and stripped by
   the filter from any request that goes on to the origin.
+- `POST /verify` and `POST /activate` refuse (403) a browser request marked
+  `Sec-Fetch-Site: cross-site` or `same-site`, so a page on another site or a sibling
+  subdomain cannot submit the form and sign the victim's browser in as the attacker (login
+  CSRF). A client that sends no `Sec-Fetch-Site` (curl, a server) is not a browser and is
+  allowed. There is no `Origin` fallback and no per-browser nonce: every current browser
+  sends `Sec-Fetch-Site`, and an `Origin` comparison would break behind a CDN that
+  rewrites `Host`.
 
 ## Residual risks we accept (platform-constrained)
 

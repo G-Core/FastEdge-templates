@@ -87,6 +87,22 @@ function buildApp(authPrefix: string): Hono {
     c.header("X-Frame-Options", "DENY");
   });
 
+  // /verify and /activate set a session cookie from a form POST. Only the page
+  // this app served may submit it: a form on another site or a sibling
+  // subdomain could otherwise sign the victim's browser in as the attacker (the
+  // attacker's own ticket and code). Browsers label such requests
+  // Sec-Fetch-Site; a client that sends none (curl, a server) is not a browser
+  // and is let through.
+  for (const path of [`${authPrefix}/verify`, `${authPrefix}/activate`]) {
+    app.use(path, async (c, next) => {
+      const site = c.req.header("sec-fetch-site");
+      if (c.req.method === "POST" && site && site !== "same-origin") {
+        return c.text("Forbidden", 403);
+      }
+      await next();
+    });
+  }
+
   // --- Health ---
   app.get("/health", (c) => c.json({ ok: true }));
 
