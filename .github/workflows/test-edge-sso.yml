@@ -67,6 +67,24 @@ jobs:
         working-directory: edge-sso
         run: pnpm -C cdn-filter test
 
+      # Rust unit tests run natively (the filter itself is built for wasm32-wasip1), in the
+      # same compiler image as the build step.
+      - name: Filter unit tests (native)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -v "$WORKSPACE:/usr/src/myapp" \
+            -w "/usr/src/myapp/edge-sso/cdn-filter" \
+            harbor.p.gc.onl/fastedge/fastedge-apps-compiler:0.0.2 \
+            cargo test --target x86_64-unknown-linux-gnu
+
+      # cdn-filter in front of auth-app as one CDN resource, per SSO_VARIANT (needs both wasm
+      # builds above)
+      - name: Full-flow tests
+        working-directory: edge-sso
+        run: pnpm -C cdn-filter test:flow
+
       - name: E2E tests
         working-directory: edge-sso
         run: pnpm -C auth-app test:e2e
