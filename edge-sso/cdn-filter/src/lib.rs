@@ -606,6 +606,25 @@ mod tests {
         assert!(is_auth_path("/auth/login", "/auth"));
     }
 
+    // The shared traversal corpus (copied, not imported: templates share no code).
+    // Every path must be gated, never exempted as an auth path.
+    #[test]
+    fn traversal_corpus_is_never_exempted() {
+        let corpus = [
+            "/auth/..%2fadmin", "/auth/%2e%2e%2fadmin", "/auth/%2e%2e%2f%61dmin",
+            "/auth/%2e%2e%2fadmin%3fx=1", "/auth/.%2e%2fadmin", "/auth/%252e%252e%252fadmin",
+            "/auth/..%5cadmin", "/auth//admin", "/auth/../admin", "/auth/..;/admin",
+            "/auth/%c0%ae%c0%ae%c0%afadmin", "/auth/%2E%2E%2Fadmin", "/auth/..%00admin",
+            "/auth/%e2%88%95admin",
+        ];
+        for prefix in ["/auth", "/sso"] {
+            for path in corpus {
+                let under = path.replacen("/auth/", &format!("{prefix}/"), 1);
+                assert!(!is_auth_path(&under, prefix), "corpus path exempted: {under}");
+            }
+        }
+    }
+
     #[test]
     fn short_secrets_are_refused() {
         assert!(!secret_is_strong(""));
