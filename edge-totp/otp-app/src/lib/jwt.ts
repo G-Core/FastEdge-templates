@@ -162,6 +162,9 @@ export async function verifyEnrollCookie(
   try {
     const { payload } = await jwtVerify(token, encodeUtf8(secret), {
       algorithms: ["HS256"],
+      // jose checks exp only when present; the cookie holds an unconfirmed seed, so
+      // one without exp must never be accepted.
+      requiredClaims: ["exp"],
     });
     if (payload["purpose"] !== ENROLL_PURPOSE) return null;
     if (

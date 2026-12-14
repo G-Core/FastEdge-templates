@@ -163,7 +163,8 @@ function buildApp(authPrefix: string): Hono {
         cfg.kvKeyPrefix,
       );
     } catch (err) {
-      return c.json({ error: `KV write failed: ${err}` }, 502);
+      console.error(`[enroll] KV write failed: ${err}`);
+      return c.json({ error: "Enrollment could not be saved." }, 502);
     }
 
     return c.json({ userId, otpauthUri: uri, svgQr });

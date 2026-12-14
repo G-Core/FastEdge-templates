@@ -287,6 +287,19 @@ await suite(
         if (sent !== "totp_enroll=pending.seed.jwt; theme=dark") throw new Error(`cookie was changed: ${JSON.stringify(sent)}`);
       },
     },
+    // The shared traversal corpus, rooted at this template's auth prefix: each path
+    // looks like it is under /auth/totp/ but may resolve to another resource, so it
+    // must be gated, never exempted.
+    ...[
+      "..%2fadmin", "%2e%2e%2fadmin", "%2e%2e%2f%61dmin", "%2e%2e%2fadmin%3fx=1",
+      ".%2e%2fadmin", "%252e%252e%252fadmin", "..%5cadmin", "/admin", "..;/admin",
+      "%c0%ae%c0%ae%c0%afadmin", "%2E%2E%2Fadmin", "..%00admin", "%e2%88%95admin",
+      "%7fadmin", "%c2%85admin",
+    ].map((tail) => ({
+      name: `traversal /auth/totp/${tail} is NOT bypassed → 302`,
+      run: async (runner: any) =>
+        assertStatus(await runFlow(runner, { url: `https://cdn.example.com/auth/totp/${tail}`, requestHeaders: {} }), 302),
+    })),
     {
       name: "traversal /auth/totp/../admin is GATED despite prefix match → 302",
       run: async (runner) => assertStatus(await runFlow(runner, { url: "https://cdn.example.com/auth/totp/../admin", requestHeaders: {} }), 302),
