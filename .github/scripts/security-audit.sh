@@ -20,7 +20,12 @@ set -uo pipefail
 BASE_SHA="${BASE_SHA:-}"
 HEAD_SHA="${HEAD_SHA:-HEAD}"
 MAX_FILES="${MAX_FILES:-100}"
-[[ "$MAX_FILES" =~ ^[0-9]+$ ]] || MAX_FILES=100 # a malformed cap must not lift the spend bound
+# A malformed or out-of-range cap must not lift the spend bound (also keeps the value
+# inside what bash integer tests can compare).
+[[ "$MAX_FILES" =~ ^[0-9]{1,6}$ ]] || MAX_FILES=100
+# The settings pass may read this many files beyond the audited list, so total scope is
+# bounded: MAX_FILES + SETTINGS_EXTRA (plus each template's registry/.env/README/docs).
+SETTINGS_EXTRA=25
 BODY_FILE="audit_body.md"
 rm -f "$BODY_FILE"
 
@@ -138,11 +143,16 @@ are: $TEMPLATES
 For each, read its registry.json, .env.example, README.md and context/ docs (if
 present). List every setting that enables, disables, allows or limits something,
 what the documentation says it does, and then find every code path that must honour
-it — across ALL files of that template, including files not in the list above.
+it. Find them by searching the template for the setting's name, and read at most
+$SETTINGS_EXTRA files beyond the list above (the settings, README and docs files
+do not count). Do not read whole templates.
 Report any setting that is only honoured in some places (for example a list that
 hides a button but leaves the route working), any wording that promises a
 different behaviour than the code, and the behaviour for an unset, blank, invalid
 and weak value.
+
+End the report with one line "Settings pass read: <files>" naming the extra files you
+read, so the real scope is visible.
 
 Do not stop at the first finding in a file; keep going through the checklist.
 Findings that fit no checklist item are welcome: label them "Not on the checklist"
