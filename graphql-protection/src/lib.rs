@@ -593,8 +593,11 @@ impl HttpContext for HttpGraphQL {
         // Size parity with the POST path: cap the query-string length before any
         // parsing (including form_get's scan), so an oversized GET query can't be
         // force-processed regardless of which params it carries.
+        // Only a GET's query is its request; on any other method MAX_BODY_SIZE
+        // limits the body, not the URL.
+        let is_get = self.get_property(vec!["request.method"]).as_deref() == Some(b"GET".as_slice());
         if let Some(limit) = config.max_body_size {
-            if limit > 0 && qs.len() > limit {
+            if is_get && limit > 0 && qs.len() > limit {
                 self.send_http_response(403, vec![("X-Reject-Reason", "Request body size exceeds limit")], None);
                 return Action::Pause;
             }

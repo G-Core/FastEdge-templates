@@ -25,7 +25,7 @@ Behavior is controlled through environment variables. Every limit is optional; u
 | Variable | Description |
 | --- | --- |
 | `ENDPOINT` | Request path to inspect. Default `/graphql` (also used when set to an empty value). |
-| `MAX_BODY_SIZE` | Maximum request body size in bytes. |
+| `MAX_BODY_SIZE` | Maximum request body size in bytes. For a `GET` it caps the URL query string instead; the URL of other methods is not capped. |
 | `MAX_QUERY_DEPTH` | Maximum selection-set nesting depth (fragment spreads are followed, with a cycle guard). The same value caps how many times one field name may appear directly on a single selection level (see Notes). |
 | `MAX_BATCH_SIZE` | Maximum number of operations in a JSON batch array. |
 | `MAX_VALUE_SIZE` | Maximum size in bytes of any string literal field argument or string variable value (nested lists/objects included). |

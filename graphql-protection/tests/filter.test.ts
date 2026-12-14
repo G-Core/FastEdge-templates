@@ -202,6 +202,8 @@ await suite(
     // A NUL that an origin strips instead of truncating at must not hide the endpoint.
     { name: "path /%00/graphql → inspected (403)", run: async (r) => blocked(await post(r, "/%00/graphql", gql(INTROSPECTION))) },
     { name: "path /other%00/graphql → not the endpoint → allowed or inspected, never 5xx", run: async (r) => { const f = await post(r, "/other%00/graphql", gql(INTROSPECTION)); if (f.finalResponse.status >= 500) throw new Error("5xx"); } },
+    // MAX_BODY_SIZE is a body limit: unrelated URL parameters on a POST do not count.
+    { name: "POST within body limit, long unrelated URL param → allowed", run: async (r) => assertAllowed(await post(r, `/graphql?utm=${"a".repeat(2500)}`, gql(OK))) },
     { name: "OPTIONS preflight (no body) → allowed", run: async (r) => assertAllowed(await runFlow(r, { url: `${ORIGIN}/graphql`, method: "OPTIONS" })) },
   ],
 );
