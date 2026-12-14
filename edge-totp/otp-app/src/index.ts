@@ -24,6 +24,14 @@ import { validateRedirect } from "./lib/validate.js";
 import { renderChallengePage } from "./challenge.js";
 import { renderEnrollPage } from "./enroll.js";
 
+// A missing setting is the operator's problem: log which one, tell the caller nothing.
+function unavailable(c: Context, what: string, json = false): Response {
+  console.error(`[config] ${what} is not configured`);
+  return json
+    ? c.json({ error: "Service unavailable" }, 503)
+    : c.text("Service unavailable", 503);
+}
+
 // Issue the edge MFA cookies after a successful OTP: the HS256 mfa_session the
 // Rust filter checks, plus (Profile B) a one-time ES256 proof for origins that
 // verify via JWKS. Shared by /verify and /activate so the two success paths
@@ -133,9 +141,9 @@ function buildApp(authPrefix: string): Hono {
     const force = body.force === true;
 
     if (!cfg.kvStoreId)
-      return c.json({ error: "KV_STORE_ID not configured" }, 503);
+      return unavailable(c, "KV_STORE_ID", true);
     if (!secrets.gcoreApiToken)
-      return c.json({ error: "GCORE_API_TOKEN not configured" }, 503);
+      return unavailable(c, "GCORE_API_TOKEN", true);
 
     // Guard against silent re-enrollment
     if (!force && isEnrolled(userId, cfg.kvKeyPrefix)) {
@@ -178,7 +186,7 @@ function buildApp(authPrefix: string): Hono {
     const error = c.req.query("error");
 
     if (!ticket) return c.text("Missing ticket", 400);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const claims = await verifyHandoffTicket(ticket, secrets.handoffKey);
     if (!claims) return c.text("Invalid or expired ticket", 400);
@@ -221,7 +229,7 @@ function buildApp(authPrefix: string): Hono {
     const ticket = c.req.query("t");
 
     if (!ticket) return c.text("Missing ticket", 400);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const claims = await verifyHandoffTicket(ticket, secrets.handoffKey);
     if (!claims) return c.text("Invalid or expired ticket", 400);
@@ -277,7 +285,7 @@ function buildApp(authPrefix: string): Hono {
 
     if (!cfg.allowSelfEnrollment)
       return c.text("Self-service enrollment is disabled.", 403);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const enrollToken = getCookie(c, ENROLL_COOKIE);
     if (!enrollToken)
@@ -359,9 +367,9 @@ function buildApp(authPrefix: string): Hono {
     }
 
     // Code confirmed — persist seed to KV
-    if (!cfg.kvStoreId) return c.text("KV_STORE_ID not configured", 503);
+    if (!cfg.kvStoreId) return unavailable(c, "KV_STORE_ID");
     if (!secrets.gcoreApiToken)
-      return c.text("GCORE_API_TOKEN not configured", 503);
+      return unavailable(c, "GCORE_API_TOKEN");
 
     try {
       await writeSeed(
@@ -406,7 +414,7 @@ function buildApp(authPrefix: string): Hono {
 
     // Issue mfa_session + optional Profile B proof (same as /verify)
     if (!secrets.mfaSessionKey)
-      return c.text("MFA_SESSION_KEY not configured", 503);
+      return unavailable(c, "MFA_SESSION_KEY");
     await setMfaCookies(c, cfg, secrets, userId, "activate");
 
     const target = validateRedirect(next);
@@ -450,7 +458,7 @@ function buildApp(authPrefix: string): Hono {
     }
 
     if (!ticket || !code) return c.text("Missing t or code", 400);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const claims = await verifyHandoffTicket(ticket, secrets.handoffKey);
     if (!claims) {
@@ -553,7 +561,7 @@ function buildApp(authPrefix: string): Hono {
     await Cache.delete(failKey);
 
     if (!secrets.mfaSessionKey)
-      return c.text("MFA_SESSION_KEY not configured", 503);
+      return unavailable(c, "MFA_SESSION_KEY");
 
     // Claim the ticket atomically: incr is a single step, so two requests that
     // both passed the exists() check above (each with a different valid code)
@@ -597,7 +605,7 @@ function buildApp(authPrefix: string): Hono {
   app.get(`${authPrefix}/.well-known/jwks.json`, (c) => {
     c.header("Cache-Control", "no-store");
     const publicJwk = getEnv("MFA_PROOF_PUBLIC_JWK");
-    if (!publicJwk) return c.json({ error: "JWKS not configured" }, 503);
+    if (!publicJwk) return unavailable(c, "JWKS", true);
     try {
       return c.json(buildJwks(publicJwk));
     } catch {
