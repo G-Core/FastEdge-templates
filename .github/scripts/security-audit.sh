@@ -154,6 +154,11 @@ and weak value.
 End the report with one line "Settings pass read: <files>" naming the extra files you
 read, so the real scope is visible.
 
+Test files and shared helpers are not in the list above. Before reporting a missing
+test, search the template's tests/ folders for it; before reporting a defect that
+depends on code outside the list (a helper's defaults, a config loader), read that
+code. Report what you checked.
+
 Do not stop at the first finding in a file; keep going through the checklist.
 Findings that fit no checklist item are welcome: label them "Not on the checklist"
 and say how confident you are.
