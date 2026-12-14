@@ -204,7 +204,7 @@
       "name": "SSO_PROVIDERS",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Comma list of providers to show on the login page (google,github,microsoft,facebook,saml). Omit to show all configured providers.",
+      "descr": "Comma list of providers to enable (google,github,microsoft,facebook,saml). A provider not listed is hidden from the login page and its login and callback routes return 404, even when its credentials are configured. Omit to enable every provider whose credentials are present.",
       "metadata": "{}"
     },
     {

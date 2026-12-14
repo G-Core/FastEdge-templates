@@ -22,7 +22,7 @@ Each provider's OAuth/SAML callback lands on `/auth/callback/<provider>` (or `/a
 
 `?redirect=<url>` is the post-login destination. After successful federation the auth-app sets the `sso_session` cookie and 302s to that URL.
 
-The **enabled provider set** is resolved at runtime from `SSO_PROVIDERS` ∩ providers-whose-creds-are-present. The hosted page and `/auth/providers` are driven by the same resolution (`selectProviders`) so they never disagree.
+The **enabled provider set** is resolved at runtime from `SSO_PROVIDERS` ∩ providers-whose-creds-are-present. The hosted page, `/auth/providers` and the login/callback routes (`onlyIfEnabled` in `federation/app.tsx`) are driven by the same resolution (`selectProviders`) so they never disagree: a disabled provider cannot be signed in with, not just hidden.
 
 ---
 

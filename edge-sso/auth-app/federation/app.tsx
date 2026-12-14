@@ -41,6 +41,20 @@ export function createAuthApp(options: AuthAppOptions): Hono {
     return next();
   });
 
+  // SSO_PROVIDERS is an allowlist, not a display filter: a provider that is not in
+  // the enabled set (credentials present ∩ allowlist) has no reachable login or
+  // callback, so an operator who left its credentials configured cannot have a
+  // session issued through it. Same set the chooser and /auth/providers show.
+  const onlyIfEnabled =
+    (id: string, handler: (c: Context) => Response | Promise<Response>) =>
+    (c: Context): Response | Promise<Response> => {
+      if (!resolveRuntimeConfig().providers.some((p) => p.id === id)) {
+        console.warn(`[auth] ${id} refused: provider is not enabled (SSO_PROVIDERS / credentials)`);
+        return c.notFound();
+      }
+      return handler(c);
+    };
+
   const chooserHandler = (c: Context) => {
     const { providers, allowedOrigins } = resolveRuntimeConfig();
     const branding = resolveBranding();
@@ -131,17 +145,17 @@ export function createAuthApp(options: AuthAppOptions): Hono {
     });
   }
 
-  auth.get("/login/github", handleGitHubLogin);
-  auth.get("/callback/github", (c) => handleGitHubCallback(c, signingKeyResolver));
-  auth.get("/login/google", handleGoogleLogin);
-  auth.get("/callback/google", (c) => handleGoogleCallback(c, signingKeyResolver));
-  auth.get("/login/microsoft", handleMicrosoftLogin);
-  auth.get("/callback/microsoft", (c) => handleMicrosoftCallback(c, signingKeyResolver));
-  auth.get("/login/facebook", handleFacebookLogin);
-  auth.get("/callback/facebook", (c) => handleFacebookCallback(c, signingKeyResolver));
+  auth.get("/login/github", onlyIfEnabled("github", handleGitHubLogin));
+  auth.get("/callback/github", onlyIfEnabled("github", (c) => handleGitHubCallback(c, signingKeyResolver)));
+  auth.get("/login/google", onlyIfEnabled("google", handleGoogleLogin));
+  auth.get("/callback/google", onlyIfEnabled("google", (c) => handleGoogleCallback(c, signingKeyResolver)));
+  auth.get("/login/microsoft", onlyIfEnabled("microsoft", handleMicrosoftLogin));
+  auth.get("/callback/microsoft", onlyIfEnabled("microsoft", (c) => handleMicrosoftCallback(c, signingKeyResolver)));
+  auth.get("/login/facebook", onlyIfEnabled("facebook", handleFacebookLogin));
+  auth.get("/callback/facebook", onlyIfEnabled("facebook", (c) => handleFacebookCallback(c, signingKeyResolver)));
 
-  auth.get("/login", handleSamlLogin);
-  auth.post("/callback", (c) => handleSamlCallback(c, signingKeyResolver));
+  auth.get("/login", onlyIfEnabled("saml", handleSamlLogin));
+  auth.post("/callback", onlyIfEnabled("saml", (c) => handleSamlCallback(c, signingKeyResolver)));
 
   app.route("/auth", auth);
   return app;
