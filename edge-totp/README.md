@@ -37,6 +37,11 @@ values (`.env` is git-ignored). The full env/secret reference is in
 [`context/architecture/storage-and-secrets.md`](context/architecture/storage-and-secrets.md).
 For Profile B, generate the ES256 keypair with `node otp-app/scripts/gen-ec-keypair.mjs`.
 
+`HANDOFF_KEY`, `MFA_SESSION_KEY` and `ENROLL_API_KEY` must each be at least 32 bytes,
+different from one another, and not the `.env.example` placeholder. Otherwise the app
+answers 500 and the filter refuses every session. Generate each with
+`openssl rand -base64 32`.
+
 ## Deploy
 
 Upload the compiled binaries to the Gcore portal under **FastEdge → Templates**:
