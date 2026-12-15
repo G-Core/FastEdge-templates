@@ -22,7 +22,7 @@ export async function runNonCookieVariantSmoke(
   await writeFile(
     join(dir, ".env"),
     [
-      "FASTEDGE_VAR_SECRET_SESSION_SECRET=smoke-test-secret",
+      "FASTEDGE_VAR_SECRET_SESSION_SECRET=smoke-test-secret-0123456789abcdefghij",
       `FASTEDGE_VAR_ENV_SSO_VARIANT=${variant}`,
       "FASTEDGE_VAR_ENV_SSO_PROVIDERS=google,github",
       "FASTEDGE_VAR_ENV_GITHUB_CLIENT_ID=smoke-gh-client",

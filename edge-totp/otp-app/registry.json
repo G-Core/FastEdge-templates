@@ -15,7 +15,7 @@
       "name": "HANDOFF_KEY",
       "data_type": "secret",
       "mandatory": true,
-      "descr": "HS256 key shared between this app and the customer origin. The origin signs a short-lived handoff ticket after a successful password check; this app verifies it on /challenge and /verify.",
+      "descr": "HS256 key shared between this app and the customer origin. The origin signs a short-lived handoff ticket after a successful password check; this app verifies it on /challenge and /verify. At least 32 bytes, and different from the other keys.",
       "metadata": "{}"
     },
     {
@@ -36,7 +36,7 @@
       "name": "ENROLL_API_KEY",
       "data_type": "secret",
       "mandatory": true,
-      "descr": "Bearer token that gates the POST /auth/totp/enroll endpoint. Pass it as Authorization: Bearer <key> from your backend when provisioning TOTP seeds.",
+      "descr": "Bearer token that gates the POST /auth/totp/enroll endpoint. Pass it as Authorization: Bearer <key> from your backend when provisioning TOTP seeds. At least 32 bytes, and different from the other keys.",
       "metadata": "{}"
     },
     {

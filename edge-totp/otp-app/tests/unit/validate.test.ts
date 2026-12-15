@@ -64,3 +64,14 @@ test("parseBool: unrecognised value falls back rather than guessing", () => {
   assert.equal(parseBool("maybe", true), true);
   assert.equal(parseBool("maybe", false), false);
 });
+
+test("validateRedirect: rejects control characters that browsers strip from URLs", () => {
+  for (const bad of ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "/\0/evil.com", "/\x7f/evil.com", "/ok\n", "/a\tb"]) {
+    assert.equal(validateRedirect(bad), "/", JSON.stringify(bad));
+  }
+});
+
+test("validateRedirect: the target must resolve to this origin", () => {
+  assert.equal(validateRedirect("/%09/evil.com"), "/%09/evil.com"); // still a path: the browser does not decode %09 before parsing
+  assert.equal(validateRedirect("/ /x"), "/ /x");
+});

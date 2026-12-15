@@ -10,8 +10,8 @@ catalogs:
       specifier: ^2.5.1
       version: 2.5.1
     '@gcoredev/fastedge-test':
-      specifier: ^0.2.8
-      version: 0.2.8
+      specifier: ^0.4.1
+      version: 0.4.1
     jose:
       specifier: ^6.2.2
       version: 6.2.3
@@ -44,7 +44,7 @@ importers:
         version: 2.5.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
       '@gcoredev/fastedge-test':
         specifier: 'catalog:'
-        version: 0.2.8
+        version: 0.4.1
       tsx:
         specifier: 'catalog:'
         version: 4.22.4
@@ -56,7 +56,7 @@ importers:
     devDependencies:
       '@gcoredev/fastedge-test':
         specifier: 'catalog:'
-        version: 0.2.8
+        version: 0.4.1
       jose:
         specifier: 'catalog:'
         version: 6.2.3
@@ -343,10 +343,15 @@ packages:
     engines: {node: '>=22', pnpm: '>=10'}
     hasBin: true
 
-  '@gcoredev/fastedge-test@0.2.8':
-    resolution: {integrity: sha512-dqa9oP2A0aZV4/J/MZhKA7jqSRdkbLzmjvRwxXYrqDIDWMNtXNsDkY2avPhEMAB1HhszPm2tYJn9g6YDebT/IQ==}
-    engines: {node: '>=22.12'}
+  '@gcoredev/fastedge-test@0.4.1':
+    resolution: {integrity: sha512-o0u4nxgBIDAuCM7CkYoIhaoHBg5buecc6uRRlhi8VPgjvyPq7LOyyDmYJ0oc/Pwaenu/eQQ/XR1ix5RW3j/1qQ==}
+    engines: {node: '>=22.13'}
     hasBin: true
+    peerDependencies:
+      vitest: '>=3'
+    peerDependenciesMeta:
+      vitest:
+        optional: true
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1647,7 +1652,7 @@ snapshots:
       - '@emnapi/core'
       - '@emnapi/runtime'
 
-  '@gcoredev/fastedge-test@0.2.8':
+  '@gcoredev/fastedge-test@0.4.1':
     dependencies:
       '@types/ws': 8.18.1
       express: 4.22.2

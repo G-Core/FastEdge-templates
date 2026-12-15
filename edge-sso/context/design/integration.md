@@ -22,7 +22,7 @@ Each provider's OAuth/SAML callback lands on `/auth/callback/<provider>` (or `/a
 
 `?redirect=<url>` is the post-login destination. After successful federation the auth-app sets the `sso_session` cookie and 302s to that URL.
 
-The **enabled provider set** is resolved at runtime from `SSO_PROVIDERS` ∩ providers-whose-creds-are-present. The hosted page and `/auth/providers` are driven by the same resolution (`selectProviders`) so they never disagree.
+The **enabled provider set** is resolved at runtime from `SSO_PROVIDERS` ∩ providers-whose-creds-are-present. The hosted page, `/auth/providers` and the login/callback routes (`onlyIfEnabled` in `federation/app.tsx`) are driven by the same resolution (`selectProviders`) so they never disagree: a disabled provider cannot be signed in with, not just hidden.
 
 ---
 
@@ -65,6 +65,8 @@ Your custom page handles the full UI; clicking a provider's button navigates to 
 <a href="/auth/login?redirect=/account">Single Sign-On</a>
 ```
 
+A hard-coded link only works for a provider that is **enabled**: its credentials are set and, if `SSO_PROVIDERS` is set, it is listed. Any other provider's login and callback return 404. `SSO_PROVIDERS` does not hide a button while keeping the route working; if the page links to a provider, list it (or leave `SSO_PROVIDERS` unset). To turn a provider off, remove it from `SSO_PROVIDERS` or remove its credentials.
+
 **Dynamic widget:** fetch `/auth/providers` and render whatever is enabled.
 ```js
 const { providers } = await fetch("/auth/providers?redirect=/account").then(r => r.json());
@@ -76,7 +78,7 @@ for (const p of providers) {
 }
 ```
 
-Adding or removing a provider (a secret or `SSO_PROVIDERS` change in the portal) updates the widget with no code change on the customer's side.
+Adding or removing a provider (a secret or `SSO_PROVIDERS` change in the portal) updates the widget with no code change on the customer's side — this holds for the dynamic widget; hard-coded links must be updated by hand.
 
 ---
 

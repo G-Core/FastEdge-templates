@@ -8,11 +8,25 @@ export function validateRedirect(next: string): string {
   if (
     typeof next === "string" &&
     next.startsWith("/") &&
-    !/^\/[\\/]/.test(next)
+    !/^\/[\\/]/.test(next) &&
+    // Browsers delete tab, CR and LF from a URL before parsing it, so `/\t/evil.com`
+    // is `//evil.com` to the browser. Refuse every control character (and DEL).
+    !/[\x00-\x1f\x7f]/.test(next) &&
+    resolvesHere(next)
   ) {
     return next;
   }
   return "/";
+}
+
+// Belt and braces: whatever the string looks like, it must parse as a path on
+// the base origin, never as a URL to another host.
+function resolvesHere(next: string): boolean {
+  try {
+    return new URL(next, "https://redirect.invalid").origin === "https://redirect.invalid";
+  } catch {
+    return false;
+  }
 }
 
 /**

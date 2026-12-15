@@ -62,8 +62,8 @@ is for customers wanting longer or origin-controlled sessions.
   cookie. Never crosses to the origin. 8h ≈ a workday; kept short because in Profile A
   it is the sole, unrevocable boundary.
 - **Profile-B proof**: **ES256** over `MFA_PROOF_SIGNING_KEY`, `PROOF_TTL` ≈ 90s,
-  single-use (`jti` + POP-local replay guard). Asymmetric so the origin holds only a
-  public key. Delivered as a short-lived cookie, never in a URL.
+  carries a unique `jti` (the origin enforces single-use; the app does not track redeemed
+  proofs). Asymmetric so the origin holds only a public key. Delivered as a short-lived cookie, never in a URL.
 - **Handoff ticket**: HS256 over `HANDOFF_KEY`. The edge requires `exp` and caps the
   absolute age (defence-in-depth).
 - All verification pins its algorithm and rejects `none`/alg-switch — HS256 in the

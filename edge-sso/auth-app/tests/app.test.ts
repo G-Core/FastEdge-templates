@@ -652,6 +652,45 @@ try {
 }
 report("Suite — canonical host:", canonicalResult);
 
+// --- Weak SESSION_SECRET suite ---
+// SESSION_SECRET signs the OAuth state and SAML relay cookies (and the HS256 session in
+// gate-only/header). A secret under 32 bytes, or the .env.example placeholder, must stop
+// the app serving, not just log: every /auth route returns 500.
+const weakTmpDir = await mkdtemp(join(tmpdir(), "sso-weak-secret-"));
+let weakResult: SuiteResult;
+try {
+  await writeFile(
+    join(weakTmpDir, ".env"),
+    [
+      "FASTEDGE_VAR_ENV_IDP_SSO_URL=https://dev-000000.okta.com/app/exkABCDEF/sso/saml",
+      "FASTEDGE_VAR_ENV_IDP_ENTITY_ID=http://www.okta.com/exkABCDEF",
+      "FASTEDGE_VAR_ENV_SP_ENTITY_ID=https://auth.example.com/saml",
+      "FASTEDGE_VAR_ENV_SP_ACS_URL=https://auth.example.com/auth/callback",
+      "FASTEDGE_VAR_SECRET_IDP_CERT=fakecert",
+      "FASTEDGE_VAR_SECRET_SESSION_SECRET=too-short-secret",
+      "FASTEDGE_VAR_ENV_SSO_VARIANT=gate-only",
+    ].join("\n") + "\n",
+  );
+  weakResult = await runTestSuite(
+    defineTestSuite({
+      wasmPath: "./wasm/auth-app.wasm",
+      runnerConfig: { dotenv: { enabled: true, path: weakTmpDir } },
+      tests: ["/auth/login", "/auth/", "/auth/providers", "/auth/logout"].map((path) => ({
+        name: `GET ${path} → 500 with a SESSION_SECRET under 32 bytes`,
+        run: async (runner: { execute: (r: { path: string; method: string; headers: Record<string, string> }) => Promise<{ status: number }> }) => {
+          const response = await runner.execute({ path, method: "GET", headers: {} });
+          if (response.status !== 500) {
+            throw new Error(`Expected 500 (weak secret refused), got ${response.status}`);
+          }
+        },
+      })),
+    }),
+  );
+} finally {
+  await rm(weakTmpDir, { recursive: true, force: true }).catch(() => {});
+}
+report("Suite — weak SESSION_SECRET:", weakResult);
+
 // --- JWKS suite ---
 // Generate a real P-256 keypair in Node, store the private key PEM as
 // SESSION_SIGNING_KEY and the public JWK JSON as SESSION_PUBLIC_JWK, then verify
@@ -701,6 +740,7 @@ try {
             const response = await runner.execute({
               path: "/auth/.well-known/jwks.json",
               method: "GET",
+              headers: { host: "auth.example.com" }, // a real request always has Host; the runner sends none by default
             });
             if (response.status !== 200) {
               throw new Error(`Expected 200, got ${response.status}`);
@@ -725,6 +765,7 @@ try {
             const response = await runner.execute({
               path: "/auth/.well-known/jwks.json",
               method: "GET",
+              headers: { host: "auth.example.com" }, // a real request always has Host; the runner sends none by default
             });
             // With SESSION_PUBLIC_JWK set, must be 200
             if (response.status !== 200) {
@@ -798,6 +839,7 @@ process.exit(
     canonicalResult.failed +
     jwksResult.failed +
     logoutResult.failed +
+    weakResult.failed +
     gateOnlyFailed +
     headerFailed >
     0

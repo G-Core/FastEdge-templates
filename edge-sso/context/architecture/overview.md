@@ -101,7 +101,7 @@ consumer, regardless of which variant they choose.**
 
 ### Provider enablement
 
-A provider self-activates only if its secrets exist (`no GOOGLE_CLIENT_ID` → Google off). Override with an explicit `SSO_PROVIDERS="google,github"` allowlist. The chooser page and `/auth/providers` both derive from the same resolved set.
+A provider self-activates only if its secrets exist (`no GOOGLE_CLIENT_ID` → Google off). Override with an explicit `SSO_PROVIDERS="google,github"` allowlist. The chooser page, `/auth/providers` and the login/callback routes all derive from the same resolved set: a provider outside it has no reachable `/auth/login/<id>` or `/auth/callback/<id>` (SAML: `/auth/login` and `/auth/callback`), and those return 404, so leaving its credentials configured does not let it issue a session.
 
 ## Cross-domain — Option 3 (single domain via CDN-as-origin)
 

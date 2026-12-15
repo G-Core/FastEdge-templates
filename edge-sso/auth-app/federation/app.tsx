@@ -13,6 +13,8 @@ import { handleMicrosoftLogin, handleMicrosoftCallback } from "./providers/micro
 import { handleFacebookLogin, handleFacebookCallback } from "./providers/facebook";
 import { handleSamlLogin, handleSamlCallback } from "./saml/handlers";
 import { requireEs256SigningKey, requireHs256Secret } from "../session/key.js";
+import { sessionSecretProblem } from "../session/secret.js";
+import { getSecret } from "fastedge::secret";
 
 export interface AuthAppOptions {
   /** Identity-delivery variant this template represents. */
@@ -37,6 +39,31 @@ export function createAuthApp(options: AuthAppOptions): Hono {
     if (host && host !== canonical) {
       const url = new URL(c.req.url);
       return c.redirect(`https://${canonical}${url.pathname}${url.search}`, 301);
+    }
+    return next();
+  });
+
+  // SSO_PROVIDERS is an allowlist, not a display filter: a provider that is not in
+  // the enabled set (credentials present ∩ allowlist) has no reachable login or
+  // callback, so an operator who left its credentials configured cannot have a
+  // session issued through it. Same set the chooser and /auth/providers show.
+  const onlyIfEnabled =
+    (id: string, handler: (c: Context) => Response | Promise<Response>) =>
+    (c: Context): Response | Promise<Response> => {
+      if (!resolveRuntimeConfig().providers.some((p) => p.id === id)) {
+        console.warn(`[auth] ${id} refused: provider is not enabled (SSO_PROVIDERS / credentials)`);
+        return c.notFound();
+      }
+      return handler(c);
+    };
+
+  // A weak or placeholder SESSION_SECRET stops the app serving (500) rather than
+  // letting it sign state cookies and sessions with a guessable key.
+  app.use("*", async (c, next) => {
+    const problem = sessionSecretProblem(getSecret("SESSION_SECRET"));
+    if (problem) {
+      console.error(`[config] ${problem}`);
+      return c.text("Server misconfigured: see the app log.", 500);
     }
     return next();
   });
@@ -131,17 +158,17 @@ export function createAuthApp(options: AuthAppOptions): Hono {
     });
   }
 
-  auth.get("/login/github", handleGitHubLogin);
-  auth.get("/callback/github", (c) => handleGitHubCallback(c, signingKeyResolver));
-  auth.get("/login/google", handleGoogleLogin);
-  auth.get("/callback/google", (c) => handleGoogleCallback(c, signingKeyResolver));
-  auth.get("/login/microsoft", handleMicrosoftLogin);
-  auth.get("/callback/microsoft", (c) => handleMicrosoftCallback(c, signingKeyResolver));
-  auth.get("/login/facebook", handleFacebookLogin);
-  auth.get("/callback/facebook", (c) => handleFacebookCallback(c, signingKeyResolver));
+  auth.get("/login/github", onlyIfEnabled("github", handleGitHubLogin));
+  auth.get("/callback/github", onlyIfEnabled("github", (c) => handleGitHubCallback(c, signingKeyResolver)));
+  auth.get("/login/google", onlyIfEnabled("google", handleGoogleLogin));
+  auth.get("/callback/google", onlyIfEnabled("google", (c) => handleGoogleCallback(c, signingKeyResolver)));
+  auth.get("/login/microsoft", onlyIfEnabled("microsoft", handleMicrosoftLogin));
+  auth.get("/callback/microsoft", onlyIfEnabled("microsoft", (c) => handleMicrosoftCallback(c, signingKeyResolver)));
+  auth.get("/login/facebook", onlyIfEnabled("facebook", handleFacebookLogin));
+  auth.get("/callback/facebook", onlyIfEnabled("facebook", (c) => handleFacebookCallback(c, signingKeyResolver)));
 
-  auth.get("/login", handleSamlLogin);
-  auth.post("/callback", (c) => handleSamlCallback(c, signingKeyResolver));
+  auth.get("/login", onlyIfEnabled("saml", handleSamlLogin));
+  auth.post("/callback", onlyIfEnabled("saml", (c) => handleSamlCallback(c, signingKeyResolver)));
 
   app.route("/auth", auth);
   return app;

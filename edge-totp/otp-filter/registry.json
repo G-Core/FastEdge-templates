@@ -8,7 +8,7 @@
       "name": "MFA_SESSION_KEY",
       "data_type": "secret",
       "mandatory": true,
-      "descr": "HS256 key used to verify the mfa_session JWT signed by totp-app. Must be set on both totp-app (signs) and totp-filter (verifies) with the same value.",
+      "descr": "HS256 key used to verify the mfa_session JWT signed by totp-app. Must be set on both totp-app (signs) and totp-filter (verifies) with the same value. At least 32 bytes: a shorter key makes the filter refuse every session.",
       "metadata": "{}"
     },
     {

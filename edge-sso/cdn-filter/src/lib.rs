@@ -326,7 +326,7 @@ fn is_auth_path(full_path: &str, auth_prefix: &str) -> bool {
 /// before this runs, so encoded `?redirect=` values are unaffected.
 fn has_suspicious_sequence(path: &str) -> bool {
     !path.is_ascii()
-        || path.bytes().any(|b| b < 0x20) // NUL / control bytes
+        || path.bytes().any(|b| b < 0x20 || b == 0x7f) // NUL / control bytes / DEL
         || path.contains('%') // any percent-encoding
         || path.contains("..")
         || path.contains("//")
@@ -395,6 +395,12 @@ fn verify_jwt(token: &str, variant: Variant) -> Result<JwtClaims, &'static str> 
                 println!("sso_guard: SESSION_SECRET missing");
                 return Err("missing session secret");
             }
+            if !secret_is_strong(&secret) {
+                println!(
+                    "sso_guard: SESSION_SECRET is under {MIN_SECRET_BYTES} bytes or still the example placeholder — refusing all sessions (rotate it on the auth-app and this filter)"
+                );
+                return Err("session secret too weak");
+            }
             verify_hs256(message, &sig_bytes, &secret)?;
         }
         Variant::Cookie => {
@@ -425,42 +431,49 @@ fn verify_jwt(token: &str, variant: Variant) -> Result<JwtClaims, &'static str> 
     let payload: serde_json::Value =
         serde_json::from_slice(&payload_bytes).map_err(|_| "bad payload JSON")?;
 
-    let exp = payload["exp"]
-        .as_u64()
-        .or_else(|| payload["exp"].as_f64().map(|f| f as u64))
-        .ok_or("missing exp claim")?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
+    check_claims(&payload, now)
+}
+
+fn num(v: &serde_json::Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_f64().map(|f| f as u64))
+}
+
+/// Claim checks on a payload whose signature already verified. Claims the
+/// auth-app always sets are required, so a validly signed token that is not one
+/// of its sessions cannot pass.
+fn check_claims(payload: &serde_json::Value, now: u64) -> Result<JwtClaims, &'static str> {
+    let exp = num(&payload["exp"]).ok_or("missing exp claim")?;
     if exp <= now {
         return Err("token expired");
     }
 
     // nbf is optional; when present, reject a token that is not valid yet.
-    if let Some(nbf) = payload["nbf"]
-        .as_u64()
-        .or_else(|| payload["nbf"].as_f64().map(|f| f as u64))
-    {
+    if let Some(nbf) = num(&payload["nbf"]) {
         if now < nbf {
             return Err("token not yet valid");
         }
     }
 
-    // iat is optional; when present, reject a token stamped in the future beyond
-    // the clock-skew allowance. We sign these tokens, so a far-future iat means a
-    // clock fault or a malformed token — fail closed rather than honour it.
-    if let Some(iat) = payload["iat"]
-        .as_u64()
-        .or_else(|| payload["iat"].as_f64().map(|f| f as u64))
-    {
-        if iat > now + CLOCK_SKEW_SECS {
-            return Err("token issued in the future");
-        }
+    // iat is required (the auth-app always sets it). A token stamped in the
+    // future beyond the clock-skew allowance is a clock fault or a forgery: fail
+    // closed rather than honour it.
+    let iat = num(&payload["iat"]).ok_or("missing iat claim")?;
+    if iat > now + CLOCK_SKEW_SECS {
+        return Err("token issued in the future");
     }
 
+    // A session is for a named user.
+    let sub = payload["sub"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("missing sub claim")?;
+
     Ok(JwtClaims {
-        sub: payload["sub"].as_str().map(str::to_owned),
+        sub: Some(sub.to_owned()),
         iss: payload["iss"].as_str().map(str::to_owned),
         aud: payload.get("aud").cloned(),
         email: payload["email"].as_str().map(str::to_owned),
@@ -469,6 +482,13 @@ fn verify_jwt(token: &str, variant: Variant) -> Result<JwtClaims, &'static str> 
         given_name: payload["given_name"].as_str().map(str::to_owned),
         family_name: payload["family_name"].as_str().map(str::to_owned),
     })
+}
+
+/// An HS256 secret shorter than this can be brute-forced offline from one token;
+/// the `.env.example` placeholder is refused too.
+const MIN_SECRET_BYTES: usize = 32;
+fn secret_is_strong(secret: &str) -> bool {
+    secret.len() >= MIN_SECRET_BYTES && !secret.starts_with("change-me")
 }
 
 fn verify_hs256(message: &str, sig_bytes: &[u8], secret: &str) -> Result<(), &'static str> {
@@ -516,5 +536,100 @@ fn aud_matches(aud: &Option<serde_json::Value>, expected: &str) -> bool {
             arr.iter().any(|v| v.as_str() == Some(expected))
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const NOW: u64 = 1_800_000_000;
+
+    fn ok_claims() -> serde_json::Value {
+        json!({"sub":"u1","iat":NOW-10,"exp":NOW+3600,"aud":"a"})
+    }
+
+    #[test]
+    fn claims_accept_a_session_the_auth_app_issues() {
+        let c = check_claims(&ok_claims(), NOW).unwrap();
+        assert_eq!(c.sub.as_deref(), Some("u1"));
+    }
+
+    #[test]
+    fn claims_require_numeric_iat() {
+        let mut c = ok_claims();
+        c.as_object_mut().unwrap().remove("iat");
+        assert_eq!(check_claims(&c, NOW).err(), Some("missing iat claim"));
+        c["iat"] = json!("yesterday");
+        assert_eq!(check_claims(&c, NOW).err(), Some("missing iat claim"));
+    }
+
+    #[test]
+    fn claims_still_reject_a_future_iat() {
+        let mut c = ok_claims();
+        c["iat"] = json!(NOW + 3600);
+        assert_eq!(check_claims(&c, NOW).err(), Some("token issued in the future"));
+    }
+
+    #[test]
+    fn claims_require_a_non_empty_subject() {
+        for bad in [json!(null), json!(""), json!(7)] {
+            let mut c = ok_claims();
+            c["sub"] = bad;
+            assert_eq!(check_claims(&c, NOW).err(), Some("missing sub claim"));
+        }
+        let mut c = ok_claims();
+        c.as_object_mut().unwrap().remove("sub");
+        assert_eq!(check_claims(&c, NOW).err(), Some("missing sub claim"));
+    }
+
+    #[test]
+    fn claims_keep_exp_and_nbf_checks() {
+        let mut c = ok_claims();
+        c["exp"] = json!(NOW - 1);
+        assert_eq!(check_claims(&c, NOW).err(), Some("token expired"));
+        let mut c = ok_claims();
+        c.as_object_mut().unwrap().remove("exp");
+        assert_eq!(check_claims(&c, NOW).err(), Some("missing exp claim"));
+        let mut c = ok_claims();
+        c["nbf"] = json!(NOW + 100);
+        assert_eq!(check_claims(&c, NOW).err(), Some("token not yet valid"));
+    }
+
+    #[test]
+    fn del_is_a_suspicious_path_byte() {
+        assert!(has_suspicious_sequence("/auth/\x7f"));
+        assert!(has_suspicious_sequence("/auth/x\x7f../admin"));
+        assert!(!has_suspicious_sequence("/auth/login/google"));
+        assert!(!is_auth_path("/auth/\x7f", "/auth"));
+        assert!(is_auth_path("/auth/login", "/auth"));
+    }
+
+    // The shared traversal corpus (copied, not imported: templates share no code).
+    // Every path must be gated, never exempted as an auth path.
+    #[test]
+    fn traversal_corpus_is_never_exempted() {
+        let corpus = [
+            "/auth/..%2fadmin", "/auth/%2e%2e%2fadmin", "/auth/%2e%2e%2f%61dmin",
+            "/auth/%2e%2e%2fadmin%3fx=1", "/auth/.%2e%2fadmin", "/auth/%252e%252e%252fadmin",
+            "/auth/..%5cadmin", "/auth//admin", "/auth/../admin", "/auth/..;/admin",
+            "/auth/%c0%ae%c0%ae%c0%afadmin", "/auth/%2E%2E%2Fadmin", "/auth/..%00admin",
+            "/auth/%e2%88%95admin",
+        ];
+        for prefix in ["/auth", "/sso"] {
+            for path in corpus {
+                let under = path.replacen("/auth/", &format!("{prefix}/"), 1);
+                assert!(!is_auth_path(&under, prefix), "corpus path exempted: {under}");
+            }
+        }
+    }
+
+    #[test]
+    fn short_secrets_are_refused() {
+        assert!(!secret_is_strong(""));
+        assert!(!secret_is_strong(&"k".repeat(31)));
+        assert!(secret_is_strong(&"k".repeat(32)));
+        assert!(!secret_is_strong("change-me-to-a-long-random-string"));
     }
 }
