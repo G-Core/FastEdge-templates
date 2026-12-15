@@ -221,8 +221,10 @@ fn is_endpoint(raw: &str, endpoint: &str) -> bool {
 }
 
 /// More control characters than this in a decoded path is no real request: it is
-/// treated as the endpoint (inspected) so the readings below stay cheap.
-const MAX_CONTROLS: usize = 8;
+/// treated as the endpoint (inspected) so the readings below stay cheap. This gives
+/// an attacker nothing new: any request can already be sent to the endpoint itself,
+/// where it is inspected the same way.
+const MAX_CONTROLS: usize = 64;
 
 /// One reading of `path`: normalised as is, or ended at any one control character
 /// with the controls before it dropped (an origin that strips TAB and truncates at
@@ -781,7 +783,8 @@ mod tests {
     #[test]
     fn a_path_with_many_control_characters_is_inspected() {
         // No real request has these; inspecting it costs nothing and bounds the work.
-        assert!(is_endpoint("/other/%00%00%00%00%00%00%00%00%00", "/graphql"));
-        assert!(!is_endpoint("/other/%00%00", "/graphql"));
+        let many = "%00".repeat(MAX_CONTROLS + 1);
+        assert!(is_endpoint(&format!("/other/{many}"), "/graphql"));
+        assert!(!is_endpoint("/other/%00%00%00%00%00%00%00%00%00", "/graphql"));
     }
 }
