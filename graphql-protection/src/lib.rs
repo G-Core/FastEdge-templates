@@ -186,7 +186,12 @@ fn normalize_path(raw: &str) -> String {
     // segment instead, so `/graphql%3Bx` and `/x%3F/../graphql` both resolve to
     // `/graphql`, and `/api;v=1/graphql` to `/api/graphql`.
     let path = raw.split(['?', '#']).next().unwrap_or("");
-    let decoded = decode_stable(path);
+    normalize_decoded(&decode_stable(path))
+}
+
+/// The segment rules of `normalize_path`, on a path that is already decoded to
+/// whatever depth the caller wants.
+fn normalize_decoded(decoded: &str) -> String {
     let mut segments: Vec<&str> = Vec::new();
     for seg in decoded.split(['/', '\\']) {
         // `;`, `?`, `#` end the segment, and so does a NUL, space or control
@@ -212,14 +217,67 @@ fn normalize_path(raw: &str) -> String {
 /// so a path whose meaning depends on the origin is inspected, not guessed at:
 /// an origin may end the path at a control character, drop it or keep it as a
 /// segment, and may trim, strip or keep a space or `;` param before it resolves
-/// `.`/`..`, before or after decoding. A clean path is compared exactly, with dots
-/// resolved after decoding or before it.
+/// `.`/`..`. It may also decode the path any number of times first, and resolve the
+/// dots before or after decoding. So the path is read at every decode depth, with
+/// its dots resolved or not, and compared exactly; a clean path matches only its
+/// own endpoint.
 fn is_endpoint(raw: &str, endpoint: &str) -> bool {
     let want = normalize_path(endpoint);
-    let path = raw.split(['?', '#']).next().unwrap_or("");
-    is_ambiguous(&decode_stable(path))
-        || normalize_path(path) == want
-        || normalize_path(&resolve_raw_dots(path)) == want
+    let mut level = raw.split(['?', '#']).next().unwrap_or("").to_string();
+    for _ in 0..=MAX_DECODES {
+        if is_ambiguous(&level) {
+            return true;
+        }
+        for candidate in [level.clone(), resolve_raw_dots(&level)] {
+            if normalize_decoded(&candidate) == want
+                || normalize_decoded(&decode_stable(&candidate)) == want
+            {
+                return true;
+            }
+        }
+        let next = percent_decode(&level);
+        if next == level {
+            break;
+        }
+        level = next;
+    }
+    false
+}
+
+/// How many times an origin is assumed to decode a path, at most.
+const MAX_DECODES: usize = 8;
+
+/// The query strings an origin could act on. Normally the literal one. If the
+/// path part holds an encoded `?` (a real client never sends one), an origin that
+/// decodes before it splits the query ends the path there, and everything after
+/// that point, a later literal `?` included, is the query: each such reading is
+/// returned as well.
+fn query_candidates(raw: &str) -> Vec<String> {
+    let cut = |q: &str| q.split('#').next().unwrap_or(q).to_string();
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |q: String| {
+        if !out.contains(&q) {
+            out.push(q);
+        }
+    };
+    if let Some((_, q)) = raw.split_once('?') {
+        push(cut(q));
+    }
+    let path_part = raw.split('?').next().unwrap_or("");
+    let (mut whole, mut path) = (raw.to_string(), path_part.to_string());
+    for _ in 0..MAX_DECODES {
+        let (next_whole, next_path) = (percent_decode(&whole), percent_decode(&path));
+        if next_whole == whole && next_path == path {
+            break;
+        }
+        (whole, path) = (next_whole, next_path);
+        if path.contains('?') {
+            if let Some((_, q)) = whole.split_once('?') {
+                push(cut(q));
+            }
+        }
+    }
+    out
 }
 
 /// A decoded path that reads differently depending on the origin: it carries a
@@ -602,64 +660,58 @@ impl HttpContext for HttpGraphQL {
             return Action::Pause;
         }
 
-        // Extract the query string. The normal case has a literal `?`: parse from
-        // the RAW remainder so form_get decodes each value exactly once (an
-        // encoded `&`/`=` inside a value must not be split as a separator). A
-        // request with no literal `?` but an encoded one (`%3f`, `%253f`) hiding a
-        // query at this endpoint is obfuscation a real client never sends — decode
-        // to a fixed point to expose it, so a re-decoding origin can't run an
-        // unchecked query behind it.
-        let decoded_qs;
-        let qs = if let Some((_, q)) = raw.split_once('?') {
-            q.split('#').next().unwrap_or(q)
-        } else {
-            decoded_qs = decode_stable(&raw);
-            match decoded_qs.split_once('?') {
-                Some((_, q)) => q.split('#').next().unwrap_or(q),
-                None => return Action::Continue, // no query string → nothing to inspect
-            }
-        };
+        // The query string(s) to inspect: the literal one, parsed from the RAW
+        // remainder so form_get decodes each value exactly once, plus the readings of
+        // an origin that decodes the path before it splits the query (see
+        // query_candidates). Each is inspected; one failing rejects the request.
+        let candidates = query_candidates(&raw);
+        if candidates.is_empty() {
+            return Action::Continue; // no query string → nothing to inspect
+        }
 
-        // Size parity with the POST path: cap the query-string length before any
-        // parsing (including form_get's scan), so an oversized GET query can't be
-        // force-processed regardless of which params it carries.
         // Only a GET's query is its request; on any other method MAX_BODY_SIZE
         // limits the body, not the URL.
         let is_get = self.get_property(vec!["request.method"]).as_deref() == Some(b"GET".as_slice());
-        if let Some(limit) = config.max_body_size {
-            if is_get && limit > 0 && qs.len() > limit {
-                self.send_http_response(403, vec![("X-Reject-Reason", "Request body size exceeds limit")], None);
+
+        for qs in &candidates {
+            // Size parity with the POST path: cap the query-string length before any
+            // parsing (including form_get's scan), so an oversized GET query can't be
+            // force-processed regardless of which params it carries.
+            if let Some(limit) = config.max_body_size {
+                if is_get && limit > 0 && qs.len() > limit {
+                    self.send_http_response(403, vec![("X-Reject-Reason", "Request body size exceeds limit")], None);
+                    return Action::Pause;
+                }
+            }
+
+            // A bare GET to the endpoint (e.g. loading a GraphiQL IDE) carries no
+            // `query` param and passes through untouched; a duplicated `query` key is
+            // a smuggling attempt and is rejected.
+            match form_get(qs, "query") {
+                Ok(None) => continue,
+                Ok(Some(_)) => {}
+                Err(e) => {
+                    println!("Failed to parse GET query string: {}", e);
+                    self.send_http_response(400, vec![("X-Reject-Reason", "Invalid GraphQL request")], None);
+                    return Action::Pause;
+                }
+            }
+
+            let ctx = ASTContext::new();
+            let body = match parse_body(&ctx, "application/x-www-form-urlencoded", qs.as_bytes()) {
+                Ok(b) => b,
+                Err(e) => {
+                    println!("Failed to parse GET query string: {}", e);
+                    self.send_http_response(400, vec![("X-Reject-Reason", "Invalid GraphQL request")], None);
+                    return Action::Pause;
+                }
+            };
+
+            if let Err(e) = check_requests(&body, &config) {
+                println!("Request check failed: {}", e);
+                self.send_http_response(403, vec![("X-Reject-Reason", "GraphQL request blocked")], None);
                 return Action::Pause;
             }
-        }
-
-        // A bare GET to the endpoint (e.g. loading a GraphiQL IDE) carries no
-        // `query` param and passes through untouched; a duplicated `query` key is
-        // a smuggling attempt and is rejected.
-        match form_get(qs, "query") {
-            Ok(None) => return Action::Continue,
-            Ok(Some(_)) => {}
-            Err(e) => {
-                println!("Failed to parse GET query string: {}", e);
-                self.send_http_response(400, vec![("X-Reject-Reason", "Invalid GraphQL request")], None);
-                return Action::Pause;
-            }
-        }
-
-        let ctx = ASTContext::new();
-        let body = match parse_body(&ctx, "application/x-www-form-urlencoded", qs.as_bytes()) {
-            Ok(b) => b,
-            Err(e) => {
-                println!("Failed to parse GET query string: {}", e);
-                self.send_http_response(400, vec![("X-Reject-Reason", "Invalid GraphQL request")], None);
-                return Action::Pause;
-            }
-        };
-
-        if let Err(e) = check_requests(&body, &config) {
-            println!("Request check failed: {}", e);
-            self.send_http_response(403, vec![("X-Reject-Reason", "GraphQL request blocked")], None);
-            return Action::Pause;
         }
 
         Action::Continue
@@ -778,6 +830,30 @@ mod tests {
         assert!(is_endpoint("/graphql%23/other", "/graphql"));
         assert!(is_endpoint("/graphql%253F/x", "/graphql")); // encoded twice
         assert!(is_endpoint("/graphql%3f/a/b/c", "/graphql"));
+    }
+
+    #[test]
+    fn the_path_is_read_at_every_decode_depth() {
+        // An origin that decodes once keeps `a%2fb` as one segment, so ".." removes
+        // it; decoding to a fixed point would split it into two.
+        assert!(is_endpoint("/graphql/a%252fb/%2e%2e", "/graphql"));
+        assert!(is_endpoint("/graphql/a%25252fb/%252e%252e", "/graphql"));
+        assert!(!is_endpoint("/other/a%252fb/%2e%2e", "/graphql"));
+        assert!(!is_endpoint("/graphql/a%252fb", "/graphql"));
+    }
+
+    #[test]
+    fn a_query_behind_an_encoded_delimiter_is_extracted_with_a_literal_one_after_it() {
+        // An origin that decodes first sees `?query=...` as the query, and the later
+        // literal `?unused=1` as part of it. The literal reading alone would skip it.
+        let cands = query_candidates("/graphql%3Fquery=%7B__schema%7D&pad=x?unused=1");
+        assert!(
+            cands.iter().any(|q| form_get(q, "query").ok().flatten().as_deref() == Some("{__schema}")),
+            "{cands:?}"
+        );
+        // An ordinary request has exactly its literal query, read once.
+        assert_eq!(query_candidates("/graphql?query=a%2Bb&x=1#f"), vec!["query=a%2Bb&x=1".to_string()]);
+        assert!(query_candidates("/graphql").is_empty());
     }
 
     #[test]
