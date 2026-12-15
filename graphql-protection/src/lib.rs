@@ -269,31 +269,54 @@ fn decodes_forever(path: &str) -> bool {
 /// path part holds an encoded `?` (a real client never sends one), an origin that
 /// decodes before it splits the query ends the path there, and everything after
 /// that point, a later literal `?` included, is the query: each such reading is
-/// returned as well.
+/// returned as well, for the path as sent and with its literal dots resolved first.
+/// Only the path is decoded to look for that `?`; the query is decoded only once one
+/// is found, so an ordinary request costs nothing extra.
 fn query_candidates(raw: &str) -> Vec<String> {
     let cut = |q: &str| q.split('#').next().unwrap_or(q).to_string();
+    let (path_part, rest) = match raw.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (raw, None),
+    };
     let mut out: Vec<String> = Vec::new();
     let mut push = |q: String| {
         if !out.contains(&q) {
             out.push(q);
         }
     };
-    if let Some((_, q)) = raw.split_once('?') {
+    if let Some(q) = rest {
         push(cut(q));
     }
-    let path_part = raw.split('?').next().unwrap_or("");
-    let (mut whole, mut path) = (raw.to_string(), path_part.to_string());
-    for _ in 0..MAX_DECODES {
-        let (next_whole, next_path) = (percent_decode(&whole), percent_decode(&path));
-        if next_whole == whole && next_path == path {
-            break;
-        }
-        (whole, path) = (next_whole, next_path);
-        if path.contains('?') {
-            if let Some((_, q)) = whole.split_once('?') {
-                push(cut(q));
+    for start in [path_part.to_string(), resolve_raw_dots(path_part)] {
+        let mut path = start;
+        for depth in 1..=MAX_DECODES {
+            let next = percent_decode(&path);
+            if next == path {
+                break;
+            }
+            path = next;
+            if path.contains('?') {
+                let whole = match rest {
+                    Some(q) => format!("{path}?{}", decode_times(q, depth)),
+                    None => path.clone(),
+                };
+                if let Some((_, q)) = whole.split_once('?') {
+                    push(cut(q));
+                }
             }
         }
+    }
+    out
+}
+
+fn decode_times(s: &str, times: usize) -> String {
+    let mut out = s.to_string();
+    for _ in 0..times {
+        let next = percent_decode(&out);
+        if next == out {
+            break;
+        }
+        out = next;
     }
     out
 }
@@ -892,6 +915,24 @@ mod tests {
         // only the path counts, not a value in the query
         assert!(!is_endpoint("/other?x=%252525252525252525252525252525252567", "/graphql"));
         assert!(!is_endpoint("/other", "/graphql"));
+    }
+
+    #[test]
+    fn a_query_behind_dots_resolved_before_decoding_is_extracted() {
+        // An origin that resolves the literal dots first reads this as
+        // `/graphql?query={__schema}`; the junk before the dots is not the query.
+        let cands = query_candidates("/x%3Fjunk/../graphql%3Fquery=%7B__schema%7D");
+        assert!(
+            cands.iter().any(|q| form_get(q, "query").ok().flatten().as_deref() == Some("{__schema}")),
+            "{cands:?}"
+        );
+    }
+
+    #[test]
+    fn an_ordinary_query_is_returned_untouched() {
+        // Only a path holding an encoded `?` yields more than the literal query.
+        let q = format!("query={}", "%2525".repeat(2000));
+        assert_eq!(query_candidates(&format!("/graphql?{q}")), vec![q]);
     }
 
     #[test]
