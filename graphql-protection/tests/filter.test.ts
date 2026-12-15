@@ -203,6 +203,9 @@ await suite(
     // An origin that drops control characters still reaches the endpoint. (Dot
     // segments resolved before decoding are covered by the native unit tests: the
     // runner resolves them in the URL before the request is sent.)
+    // Readings can combine: TAB stripped, then NUL truncating. (Dots decoded and then
+    // resolved are covered by the native unit tests: the runner rewrites those paths.)
+    { name: "path /gra%09phql%00/other → inspected (403)", run: async (r) => blocked(await post(r, "/gra%09phql%00/other", gql(INTROSPECTION))) },
     ...["/gra%00phql", "/gra%0aphql"].map((path) => ({
       name: `path ${path} → inspected (403)`,
       run: async (r: Runner) => blocked(await post(r, path, gql(INTROSPECTION))),

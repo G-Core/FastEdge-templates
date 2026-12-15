@@ -215,23 +215,36 @@ fn normalize_path(raw: &str) -> String {
 fn is_endpoint(raw: &str, endpoint: &str) -> bool {
     let want = normalize_path(endpoint);
     let path = raw.split(['?', '#']).next().unwrap_or("");
-    reads_as(path, &want) || reads_as(&resolve_raw_dots(path), &want)
+    reads_as(path, &want)
+        || reads_as(&resolve_raw_dots(path), &want)
+        || reads_as(&resolve_raw_dots(&decode_stable(path)), &want)
 }
 
-/// One reading of `path`: normalised, cut at its first control character, or with
-/// control characters dropped.
+/// More control characters than this in a decoded path is no real request: it is
+/// treated as the endpoint (inspected) so the readings below stay cheap.
+const MAX_CONTROLS: usize = 8;
+
+/// One reading of `path`: normalised as is, or ended at any one control character
+/// with the controls before it dropped (an origin that strips TAB and truncates at
+/// NUL), or with every control dropped.
 fn reads_as(path: &str, want: &str) -> bool {
     if normalize_path(path) == want {
         return true;
     }
     let decoded = decode_stable(path);
-    if let Some(i) = decoded.find(|c: char| c.is_control()) {
-        if normalize_path(&decoded[..i]) == want {
-            return true;
-        }
+    let mut ends: Vec<usize> = decoded
+        .char_indices()
+        .filter(|(_, c)| c.is_control())
+        .map(|(i, _)| i)
+        .collect();
+    if ends.len() > MAX_CONTROLS {
+        return true;
     }
-    let dropped: String = decoded.chars().filter(|c| !c.is_control()).collect();
-    normalize_path(&dropped) == want
+    ends.push(decoded.len());
+    ends.iter().any(|&end| {
+        let kept: String = decoded[..end].chars().filter(|c| !c.is_control()).collect();
+        normalize_path(&kept) == want
+    })
 }
 
 /// Resolve literal `.` and `..` segments before any decoding, for an origin that
@@ -745,5 +758,30 @@ mod tests {
         assert!(is_endpoint("/graphql/a/%00/../..", "/graphql"));
         assert!(is_endpoint("/x/%00/../../graphql", "/graphql"));
         assert!(!is_endpoint("/other/a/%00/../..", "/graphql"));
+    }
+
+    #[test]
+    fn a_control_may_end_the_path_while_another_is_dropped() {
+        // An origin that strips TAB and truncates at NUL reads this as /graphql.
+        assert!(is_endpoint("/gra%09phql%00/other", "/graphql"));
+        assert!(is_endpoint("/gra%0aph%0dql%00/other", "/graphql"));
+        assert!(!is_endpoint("/gra%09phqlx%00/other", "/graphql"));
+    }
+
+    #[test]
+    fn dots_resolved_after_decoding_keep_an_odd_segment_of_their_own() {
+        // The decoded space and NUL are segments that ".." removes, then ".." removes "a".
+        assert!(is_endpoint("/graphql/a/%20/%2e%2e/%2e%2e", "/graphql"));
+        assert!(is_endpoint("/graphql/a/%00/%2e%2e/..", "/graphql"));
+        assert!(is_endpoint("/x/%20/%2e%2e/%2e%2e/graphql", "/graphql"));
+        assert!(!is_endpoint("/other/a/%20/%2e%2e/%2e%2e", "/graphql"));
+        assert!(!is_endpoint("/graphql/a/b/%20/%2e%2e", "/graphql"));
+    }
+
+    #[test]
+    fn a_path_with_many_control_characters_is_inspected() {
+        // No real request has these; inspecting it costs nothing and bounds the work.
+        assert!(is_endpoint("/other/%00%00%00%00%00%00%00%00%00", "/graphql"));
+        assert!(!is_endpoint("/other/%00%00", "/graphql"));
     }
 }
