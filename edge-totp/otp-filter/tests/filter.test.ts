@@ -152,6 +152,14 @@ const wrongKeyJwt = await new SignJWT({ sub: "user-123", aud: AUDIENCE })
 const nowSec = Math.floor(Date.now() / 1000);
 const notYetValidJwt = await mint(7200, { aud: AUDIENCE, nbf: nowSec + 3600 });
 const futureIatJwt = await mint(7200, { aud: AUDIENCE, iat: nowSec + 3600 });
+// Validly signed, but not what otp-app issues: each lacks a claim the app always sets.
+const noAmrJwt = await mint(7200, { aud: AUDIENCE, amr: undefined });
+const pwdOnlyJwt = await mint(7200, { aud: AUDIENCE, amr: ["pwd"] });
+const noSubJwt = await mint(7200, { aud: AUDIENCE }, "");
+const noIatJwt = await new SignJWT({ sub: "user-123", amr: ["otp"], aud: AUDIENCE })
+  .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+  .setExpirationTime(nowSec + 7200)
+  .sign(bytes(SESSION_KEY));
 
 // --- Gate behaviour (audience configured, redirect login configured) --------
 await suite(
@@ -161,6 +169,20 @@ await suite(
     {
       name: "valid mfa_session → Continue",
       run: async (runner) => assertContinue(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(validJwt) })),
+    },
+    {
+      name: "pending-enrolment cookie stripped before origin along with mfa_session",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: PROTECTED_URL,
+          requestHeaders: { cookie: `app_sid=abc; totp_enroll=pending.seed.jwt; ${DEFAULT_COOKIE}=${validJwt}; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "app_sid=abc; theme=dark") {
+          throw new Error(`expected cookie 'app_sid=abc; theme=dark', got ${JSON.stringify(sent)}`);
+        }
+      },
     },
     {
       name: "valid mfa_session stripped before origin, other cookies kept",
@@ -213,6 +235,10 @@ await suite(
     { name: "wrong signing key → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(wrongKeyJwt) }), 302) },
     { name: "not-yet-valid (nbf in future) → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(notYetValidJwt) }), 302) },
     { name: "future-issued (iat ahead of skew) → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(futureIatJwt) }), 302) },
+    { name: "signed but no amr → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(noAmrJwt) }), 302) },
+    { name: "signed but amr lacks otp → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(pwdOnlyJwt) }), 302) },
+    { name: "signed but empty sub → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(noSubJwt) }), 302) },
+    { name: "signed but no iat → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(noIatJwt) }), 302) },
     { name: "malformed token (no dots) → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: { cookie: `${DEFAULT_COOKIE}=not-a-jwt` } }), 302) },
     {
       name: "alg=none token → 302 (alg pinned to HS256)",
@@ -225,6 +251,55 @@ await suite(
     // bypass paths must pass through even with no cookie
     { name: "/health bypassed → Continue", run: async (runner) => assertContinue(await runFlow(runner, { url: "https://cdn.example.com/health", requestHeaders: {} })) },
     { name: "/auth/totp/challenge bypassed → Continue", run: async (runner) => assertContinue(await runFlow(runner, { url: "https://cdn.example.com/auth/totp/challenge?t=abc", requestHeaders: {} })) },
+    {
+      name: "/health bypass does not forward the session or pending-enrolment cookie",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: "https://cdn.example.com/health",
+          requestHeaders: { cookie: `app_sid=abc; totp_enroll=pending.seed.jwt; ${DEFAULT_COOKIE}=${validJwt}; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "app_sid=abc; theme=dark") throw new Error(`expected cookie 'app_sid=abc; theme=dark', got ${JSON.stringify(sent)}`);
+      },
+    },
+    {
+      name: "the bare auth prefix (served by the origin, not otp-app) does not forward them either",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: "https://cdn.example.com/auth/totp",
+          requestHeaders: { cookie: `totp_enroll=pending.seed.jwt; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "theme=dark") throw new Error(`expected cookie 'theme=dark', got ${JSON.stringify(sent)}`);
+      },
+    },
+    {
+      name: "otp-app routes keep the pending-enrolment cookie (activation needs it)",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: "https://cdn.example.com/auth/totp/activate",
+          requestHeaders: { cookie: `totp_enroll=pending.seed.jwt; theme=dark` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "totp_enroll=pending.seed.jwt; theme=dark") throw new Error(`cookie was changed: ${JSON.stringify(sent)}`);
+      },
+    },
+    // The shared traversal corpus, rooted at this template's auth prefix: each path
+    // looks like it is under /auth/totp/ but may resolve to another resource, so it
+    // must be gated, never exempted.
+    ...[
+      "..%2fadmin", "%2e%2e%2fadmin", "%2e%2e%2f%61dmin", "%2e%2e%2fadmin%3fx=1",
+      ".%2e%2fadmin", "%252e%252e%252fadmin", "..%5cadmin", "/admin", "..;/admin",
+      "%c0%ae%c0%ae%c0%afadmin", "%2E%2E%2Fadmin", "..%00admin", "%e2%88%95admin",
+      "%7fadmin", "%c2%85admin",
+    ].map((tail) => ({
+      name: `traversal /auth/totp/${tail} is NOT bypassed → 302`,
+      run: async (runner: any) =>
+        assertStatus(await runFlow(runner, { url: `https://cdn.example.com/auth/totp/${tail}`, requestHeaders: {} }), 302),
+    })),
     {
       name: "traversal /auth/totp/../admin is GATED despite prefix match → 302",
       run: async (runner) => assertStatus(await runFlow(runner, { url: "https://cdn.example.com/auth/totp/../admin", requestHeaders: {} }), 302),
@@ -261,6 +336,27 @@ await suite(
     { name: "iss mismatch → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(await mint(3600, { aud: AUDIENCE, iss: "https://evil.example.com" })) }), 302) },
     { name: "aud array containing configured value → Continue", run: async (runner) => assertContinue(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(await mint(3600, { aud: [OTHER_AUDIENCE, AUDIENCE], iss: ISSUER })) })) },
     { name: "no aud claim while MFA_AUDIENCE required → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(await mint(3600, { iss: ISSUER })) }), 302) },
+  ],
+);
+
+// --- The .env.example placeholder is not a key --------------------------------
+// 33 bytes, so it passes the length rule; it is public, so a token signed with it
+// must not open the gate (otp-app refuses the same value).
+const PLACEHOLDER_KEY = "change-me-to-a-long-random-string";
+const placeholderJwt = await new SignJWT({ sub: "user-123", amr: ["otp"], aud: AUDIENCE })
+  .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+  .setIssuedAt(Math.floor(Date.now() / 1000))
+  .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
+  .sign(bytes(PLACEHOLDER_KEY));
+await suite(
+  "MFA_SESSION_KEY still set to the placeholder:",
+  [
+    `FASTEDGE_VAR_SECRET_MFA_SESSION_KEY=${PLACEHOLDER_KEY}`,
+    `FASTEDGE_VAR_ENV_MFA_AUDIENCE=${AUDIENCE}`,
+    `FASTEDGE_VAR_ENV_MFA_LOGIN_URL=${LOGIN_URL}`,
+  ],
+  [
+    { name: "a token signed with the public placeholder is refused → 302", run: async (runner) => assertStatus(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(placeholderJwt) }), 302) },
   ],
 );
 

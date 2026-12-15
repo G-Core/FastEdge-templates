@@ -2,6 +2,7 @@ import { getEnv } from "fastedge::env";
 import { getSecret } from "fastedge::secret";
 import { DEFAULT_KEY_PREFIX } from "./seed/kv.js";
 import { validateInt, parseBool } from "./lib/validate.js";
+import { checkSecrets } from "./lib/secrets.js";
 
 export interface Config {
   authPrefix: string;
@@ -85,11 +86,13 @@ export function loadConfig(): Config {
 }
 
 export function loadSecrets(): Secrets {
-  return {
+  const secrets = {
     handoffKey: getSecret("HANDOFF_KEY"),
     mfaSessionKey: getSecret("MFA_SESSION_KEY"),
     mfaProofSigningKey: getSecret("MFA_PROOF_SIGNING_KEY"),
     enrollApiKey: getSecret("ENROLL_API_KEY"),
     gcoreApiToken: getSecret("GCORE_API_TOKEN"),
   };
+  checkSecrets(secrets); // throws: weak or reused keys fail closed
+  return secrets;
 }

@@ -24,6 +24,14 @@ import { validateRedirect } from "./lib/validate.js";
 import { renderChallengePage } from "./challenge.js";
 import { renderEnrollPage } from "./enroll.js";
 
+// A missing setting is the operator's problem: log which one, tell the caller nothing.
+function unavailable(c: Context, what: string, json = false): Response {
+  console.error(`[config] ${what} is not configured`);
+  return json
+    ? c.json({ error: "Service unavailable" }, 503)
+    : c.text("Service unavailable", 503);
+}
+
 // Issue the edge MFA cookies after a successful OTP: the HS256 mfa_session the
 // Rust filter checks, plus (Profile B) a one-time ES256 proof for origins that
 // verify via JWKS. Shared by /verify and /activate so the two success paths
@@ -64,8 +72,44 @@ async function setMfaCookies(
   }
 }
 
+// The pending-enrolment cookie carries the unconfirmed seed. It is scoped to the
+// auth prefix so the browser never sends it to the customer's own pages. Cookies
+// issued before that scoping were Path=/, so clearing covers both paths.
+const ENROLL_COOKIE = "totp_enroll";
+function clearEnrollCookie(c: Context, authPrefix: string): void {
+  for (const path of [authPrefix, "/"]) {
+    appendCookie(c, ENROLL_COOKIE, "", { maxAge: 0, path });
+  }
+}
+
 function buildApp(authPrefix: string): Hono {
   const app = new Hono();
+
+  // Every response here carries a credential, a one-time ticket or a pending
+  // seed: never cache it, and never let another site frame it (clickjacking a
+  // login or enrolment page). X-Frame-Options covers browsers without CSP 3.
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("Cache-Control", "no-store");
+    c.header("Content-Security-Policy", "frame-ancestors 'none'");
+    c.header("X-Frame-Options", "DENY");
+  });
+
+  // /verify and /activate set a session cookie from a form POST. Only the page
+  // this app served may submit it: a form on another site or a sibling
+  // subdomain could otherwise sign the victim's browser in as the attacker (the
+  // attacker's own ticket and code). Browsers label such requests
+  // Sec-Fetch-Site; a client that sends none (curl, a server) is not a browser
+  // and is let through.
+  for (const path of [`${authPrefix}/verify`, `${authPrefix}/activate`]) {
+    app.use(path, async (c, next) => {
+      const site = c.req.header("sec-fetch-site");
+      if (c.req.method === "POST" && site && site !== "same-origin") {
+        return c.text("Forbidden", 403);
+      }
+      await next();
+    });
+  }
 
   // --- Health ---
   app.get("/health", (c) => c.json({ ok: true }));
@@ -97,9 +141,9 @@ function buildApp(authPrefix: string): Hono {
     const force = body.force === true;
 
     if (!cfg.kvStoreId)
-      return c.json({ error: "KV_STORE_ID not configured" }, 503);
+      return unavailable(c, "KV_STORE_ID", true);
     if (!secrets.gcoreApiToken)
-      return c.json({ error: "GCORE_API_TOKEN not configured" }, 503);
+      return unavailable(c, "GCORE_API_TOKEN", true);
 
     // Guard against silent re-enrollment
     if (!force && isEnrolled(userId, cfg.kvKeyPrefix)) {
@@ -127,7 +171,8 @@ function buildApp(authPrefix: string): Hono {
         cfg.kvKeyPrefix,
       );
     } catch (err) {
-      return c.json({ error: `KV write failed: ${err}` }, 502);
+      console.error(`[enroll] KV write failed: ${err}`);
+      return c.json({ error: "Enrollment could not be saved." }, 502);
     }
 
     return c.json({ userId, otpauthUri: uri, svgQr });
@@ -141,7 +186,7 @@ function buildApp(authPrefix: string): Hono {
     const error = c.req.query("error");
 
     if (!ticket) return c.text("Missing ticket", 400);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const claims = await verifyHandoffTicket(ticket, secrets.handoffKey);
     if (!claims) return c.text("Invalid or expired ticket", 400);
@@ -184,7 +229,7 @@ function buildApp(authPrefix: string): Hono {
     const ticket = c.req.query("t");
 
     if (!ticket) return c.text("Missing ticket", 400);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const claims = await verifyHandoffTicket(ticket, secrets.handoffKey);
     if (!claims) return c.text("Invalid or expired ticket", 400);
@@ -213,7 +258,10 @@ function buildApp(authPrefix: string): Hono {
       secrets.handoffKey,
       cfg.enrollTtl,
     );
-    appendCookie(c, "totp_enroll", enrollToken, { maxAge: cfg.enrollTtl });
+    appendCookie(c, ENROLL_COOKIE, enrollToken, {
+      maxAge: cfg.enrollTtl,
+      path: authPrefix,
+    });
 
     return c.html(
       renderEnrollPage({
@@ -237,9 +285,9 @@ function buildApp(authPrefix: string): Hono {
 
     if (!cfg.allowSelfEnrollment)
       return c.text("Self-service enrollment is disabled.", 403);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
-    const enrollToken = getCookie(c, "totp_enroll");
+    const enrollToken = getCookie(c, ENROLL_COOKIE);
     if (!enrollToken)
       return c.text(
         "Enrollment session missing or expired — please log in again",
@@ -257,6 +305,18 @@ function buildApp(authPrefix: string): Hono {
       );
 
     const { sub: userId, seed, next } = enrollClaims;
+
+    // The enroll cookie is stateless, so it outlives the enrollment it was
+    // issued for. Re-check here: once a seed exists (written by an earlier
+    // /activate or by /enroll) this cookie must never replace it or mint an
+    // mfa_session — replacing an authenticator requires /enroll force:true.
+    if (isEnrolled(userId, cfg.kvKeyPrefix)) {
+      clearEnrollCookie(c, authPrefix);
+      return c.json(
+        { message: "Two-factor authentication is already set up. Please log in again." },
+        409,
+      );
+    }
 
     // The enroll page submits the code as JSON via fetch(); a urlencoded
     // fallback covers no-JS / direct posts.
@@ -307,9 +367,9 @@ function buildApp(authPrefix: string): Hono {
     }
 
     // Code confirmed — persist seed to KV
-    if (!cfg.kvStoreId) return c.text("KV_STORE_ID not configured", 503);
+    if (!cfg.kvStoreId) return unavailable(c, "KV_STORE_ID");
     if (!secrets.gcoreApiToken)
-      return c.text("GCORE_API_TOKEN not configured", 503);
+      return unavailable(c, "GCORE_API_TOKEN");
 
     try {
       await writeSeed(
@@ -350,11 +410,11 @@ function buildApp(authPrefix: string): Hono {
     }
 
     // Clear enrollment cookie
-    appendCookie(c, "totp_enroll", "", { maxAge: 0 });
+    clearEnrollCookie(c, authPrefix);
 
     // Issue mfa_session + optional Profile B proof (same as /verify)
     if (!secrets.mfaSessionKey)
-      return c.text("MFA_SESSION_KEY not configured", 503);
+      return unavailable(c, "MFA_SESSION_KEY");
     await setMfaCookies(c, cfg, secrets, userId, "activate");
 
     const target = validateRedirect(next);
@@ -398,7 +458,7 @@ function buildApp(authPrefix: string): Hono {
     }
 
     if (!ticket || !code) return c.text("Missing t or code", 400);
-    if (!secrets.handoffKey) return c.text("HANDOFF_KEY not configured", 503);
+    if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
     const claims = await verifyHandoffTicket(ticket, secrets.handoffKey);
     if (!claims) {
@@ -501,12 +561,27 @@ function buildApp(authPrefix: string): Hono {
     await Cache.delete(failKey);
 
     if (!secrets.mfaSessionKey)
-      return c.text("MFA_SESSION_KEY not configured", 503);
+      return unavailable(c, "MFA_SESSION_KEY");
 
-    // Consume the ticket so it cannot be replayed after this success. TTL
-    // covers the handoff ticket's absolute max age (verifyHandoffTicket caps
+    // Claim the ticket atomically: incr is a single step, so two requests that
+    // both passed the exists() check above (each with a different valid code)
+    // race here and exactly one wins. Only the winner is issued a session.
+    // TTL covers the handoff ticket's absolute max age (verifyHandoffTicket caps
     // maxTokenAge at 10 min). POP-local best-effort like the guards above.
-    await Cache.set(ticketKey, "1", { ttl: 600 });
+    const claim = await Cache.incr(ticketKey);
+    if (claim === 1) {
+      await Cache.expire(ticketKey, { ttl: 600 });
+    } else {
+      return c.html(
+        renderChallengePage({
+          formAction: `${authPrefix}/verify`,
+          ticket,
+          error: "expired",
+          ...branding,
+        }),
+        400,
+      );
+    }
 
     await setMfaCookies(c, cfg, secrets, userId, "verify");
 
@@ -522,6 +597,7 @@ function buildApp(authPrefix: string): Hono {
     const dest = validateRedirect(c.req.query("redirect") ?? "/");
     appendCookie(c, cfg.mfaSessionCookie, "", { maxAge: 0 });
     appendCookie(c, cfg.mfaProofCookie, "", { maxAge: 0 });
+    clearEnrollCookie(c, authPrefix);
     return c.redirect(dest, 302);
   });
 
@@ -529,11 +605,12 @@ function buildApp(authPrefix: string): Hono {
   app.get(`${authPrefix}/.well-known/jwks.json`, (c) => {
     c.header("Cache-Control", "no-store");
     const publicJwk = getEnv("MFA_PROOF_PUBLIC_JWK");
-    if (!publicJwk) return c.json({ error: "JWKS not configured" }, 503);
+    if (!publicJwk) return unavailable(c, "JWKS", true);
     try {
       return c.json(buildJwks(publicJwk));
-    } catch {
-      return c.json({ error: "Invalid MFA_PROOF_PUBLIC_JWK" }, 500);
+    } catch (err) {
+      console.error(`[jwks] MFA_PROOF_PUBLIC_JWK is invalid: ${err}`);
+      return c.json({ error: "JWKS unavailable" }, 500);
     }
   });
 

@@ -61,3 +61,20 @@ jobs:
       - name: Filter tests
         working-directory: edge-totp
         run: pnpm -C otp-filter test
+
+      # Rust unit tests run natively (the filter itself is built for wasm32-wasip1), in the
+      # same compiler image as the build step.
+      - name: Filter unit tests (native)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -v "$WORKSPACE:/usr/src/myapp" \
+            -w "/usr/src/myapp/edge-totp/otp-filter" \
+            harbor.p.gc.onl/fastedge/fastedge-apps-compiler:0.0.2 \
+            cargo test --target x86_64-unknown-linux-gnu
+
+      # otp-filter in front of otp-app as one CDN resource (needs both wasm builds above)
+      - name: Full-flow tests
+        working-directory: edge-totp
+        run: pnpm -C otp-filter test:flow
