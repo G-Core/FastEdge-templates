@@ -223,15 +223,17 @@ fn is_endpoint(raw: &str, endpoint: &str) -> bool {
 }
 
 /// A decoded path that reads differently depending on the origin: it carries a
-/// control character, or a dot segment next to a space, `;`, `\\`, `?` or `#`.
+/// control character, or a `?` or `#` (the literal ones were cut off already, so
+/// these were encoded: an origin that decodes first ends the path there), or a dot
+/// segment next to a space, `;` or `\\`.
 fn is_ambiguous(decoded: &str) -> bool {
-    if decoded.chars().any(|c| c.is_control()) {
+    if decoded.chars().any(|c| c.is_control() || matches!(c, '?' | '#')) {
         return true;
     }
-    let odd = decoded.contains([' ', ';', '\\', '?', '#']);
+    let odd = decoded.contains([' ', ';', '\\']);
     odd && decoded.split(['/', '\\']).any(|seg| {
         matches!(
-            seg.trim().split([';', '?', '#', ' ']).next().unwrap_or(""),
+            seg.trim().split([';', ' ']).next().unwrap_or(""),
             "." | ".."
         )
     })
@@ -766,6 +768,16 @@ mod tests {
         assert!(is_endpoint("/graphql/a/%20/%2e%2e;v=1/%2e%2e", "/graphql"));
         assert!(is_endpoint("/graphql/a/%3f/../..", "/graphql"));
         assert!(is_endpoint("/x/%20/%2e%2e/%2e%2e/graphql", "/graphql"));
+    }
+
+    #[test]
+    fn a_decoded_query_or_fragment_delimiter_is_inspected() {
+        // An origin that decodes before it splits the query ends the path at the
+        // decoded `?` or `#`, whatever follows, slashes included.
+        assert!(is_endpoint("/graphql%3Fquery=%7B__schema%7D&pad=/x", "/graphql"));
+        assert!(is_endpoint("/graphql%23/other", "/graphql"));
+        assert!(is_endpoint("/graphql%253F/x", "/graphql")); // encoded twice
+        assert!(is_endpoint("/graphql%3f/a/b/c", "/graphql"));
     }
 
     #[test]
