@@ -214,41 +214,54 @@ fn normalize_decoded(decoded: &str) -> String {
 
 /// Whether `raw` (the request path, query string attached) addresses `endpoint`.
 /// A false match only costs an extra inspection and a missed one skips every check,
-/// so a path whose meaning depends on the origin is inspected, not guessed at:
-/// an origin may end the path at a control character, drop it or keep it as a
-/// segment, and may trim, strip or keep a space or `;` param before it resolves
-/// `.`/`..`. It may also decode the path any number of times first, and resolve the
-/// dots before or after decoding. So the path is read at every decode depth, with
-/// its dots resolved or not, and compared exactly; a clean path matches only its
-/// own endpoint.
+/// so a path whose meaning depends on the origin is inspected, not guessed at. Every
+/// reading an origin could make of the path (see `readings`) is compared exactly with
+/// the endpoint, and a reading that is itself ambiguous is inspected outright.
 fn is_endpoint(raw: &str, endpoint: &str) -> bool {
     let want = normalize_path(endpoint);
-    if decodes_forever(raw.split('?').next().unwrap_or("")) {
+    let path_part = raw.split('?').next().unwrap_or("");
+    if decodes_forever(path_part) {
         return true;
     }
-    let mut level = raw.split(['?', '#']).next().unwrap_or("").to_string();
-    for _ in 0..=MAX_DECODES {
-        if is_ambiguous(&level) {
-            return true;
-        }
-        for candidate in [level.clone(), resolve_raw_dots(&level)] {
-            if normalize_decoded(&candidate) == want
-                || normalize_decoded(&decode_stable(&candidate)) == want
-            {
-                return true;
-            }
-        }
-        let next = percent_decode(&level);
-        if next == level {
-            break;
-        }
-        level = next;
-    }
-    false
+    let path = raw.split(['?', '#']).next().unwrap_or("");
+    readings(path)
+        .iter()
+        .any(|(r, _)| is_ambiguous(r) || normalize_decoded(r) == want)
 }
 
 /// How many times an origin is assumed to decode a path, at most.
 const MAX_DECODES: usize = 8;
+
+/// Every way an origin may read `path`: decode it some times, optionally resolve
+/// its `.`/`..` segments, decode some more times. Each reading comes with the total
+/// number of decodes behind it, because an origin that decodes the path before it
+/// splits the query decodes the query that many times too.
+fn readings(path: &str) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    let mut base = path.to_string();
+    for before in 0..=MAX_DECODES {
+        for start in [base.clone(), resolve_raw_dots(&base)] {
+            let mut cur = start;
+            for after in 0..=MAX_DECODES {
+                let reading = (cur.clone(), before + after);
+                if !out.contains(&reading) {
+                    out.push(reading);
+                }
+                let next = percent_decode(&cur);
+                if next == cur {
+                    break;
+                }
+                cur = next;
+            }
+        }
+        let next = percent_decode(&base);
+        if next == base {
+            break;
+        }
+        base = next;
+    }
+    out
+}
 
 /// A path that is still changing after more decodes than any origin performs.
 /// A real client never sends one, and the readings above stop at MAX_DECODES, so
@@ -265,13 +278,12 @@ fn decodes_forever(path: &str) -> bool {
     true
 }
 
-/// The query strings an origin could act on. Normally the literal one. If the
-/// path part holds an encoded `?` (a real client never sends one), an origin that
-/// decodes before it splits the query ends the path there, and everything after
-/// that point, a later literal `?` included, is the query: each such reading is
-/// returned as well, for the path as sent and with its literal dots resolved first.
-/// Only the path is decoded to look for that `?`; the query is decoded only once one
-/// is found, so an ordinary request costs nothing extra.
+/// The query strings an origin could act on. Normally the literal one. If any
+/// reading of the path part holds a `?` (a real client never sends an encoded one),
+/// an origin that decodes before it splits the query ends the path there, and
+/// everything after that point, a later literal `?` included, is the query: each such
+/// reading is returned as well. Only the path is decoded to look for that `?`; the
+/// query is decoded only once one is found, so an ordinary request costs nothing extra.
 fn query_candidates(raw: &str) -> Vec<String> {
     let cut = |q: &str| q.split('#').next().unwrap_or(q).to_string();
     let (path_part, rest) = match raw.split_once('?') {
@@ -287,23 +299,16 @@ fn query_candidates(raw: &str) -> Vec<String> {
     if let Some(q) = rest {
         push(cut(q));
     }
-    for start in [path_part.to_string(), resolve_raw_dots(path_part)] {
-        let mut path = start;
-        for depth in 1..=MAX_DECODES {
-            let next = percent_decode(&path);
-            if next == path {
-                break;
-            }
-            path = next;
-            if path.contains('?') {
-                let whole = match rest {
-                    Some(q) => format!("{path}?{}", decode_times(q, depth)),
-                    None => path.clone(),
-                };
-                if let Some((_, q)) = whole.split_once('?') {
-                    push(cut(q));
-                }
-            }
+    for (reading, decodes) in readings(path_part) {
+        if !reading.contains('?') {
+            continue;
+        }
+        let whole = match rest {
+            Some(q) => format!("{reading}?{}", decode_times(q, decodes)),
+            None => reading,
+        };
+        if let Some((_, q)) = whole.split_once('?') {
+            push(cut(q));
         }
     }
     out
@@ -926,6 +931,26 @@ mod tests {
             cands.iter().any(|q| form_get(q, "query").ok().flatten().as_deref() == Some("{__schema}")),
             "{cands:?}"
         );
+    }
+
+    #[test]
+    fn a_query_behind_decode_resolve_decode_is_extracted() {
+        // Decode once, resolve the dots (now literal), decode again: the origin sees
+        // `/graphql?query={__schema{types{name}}}`.
+        let raw = "/x%253Fjunk/%2e%2e/graphql%253Fquery=%257B__schema%257Btypes%257Bname%257D%257D%257D";
+        let cands = query_candidates(raw);
+        assert!(
+            cands.iter().any(|q| form_get(q, "query").ok().flatten().as_deref() == Some("{__schema{types{name}}}")),
+            "{cands:?}"
+        );
+        assert!(is_endpoint(raw, "/graphql"));
+    }
+
+    #[test]
+    fn dots_resolved_between_decode_passes_still_match_the_endpoint() {
+        assert!(is_endpoint("/x/%252e%252e/graphql", "/graphql"));
+        assert!(!is_endpoint("/other/%252e%252e/x", "/graphql"));
+        assert!(!is_endpoint("/graphql/a%252fb/%252e%252e", "/graphql"));
     }
 
     #[test]
