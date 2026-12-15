@@ -223,6 +223,9 @@ fn normalize_decoded(decoded: &str) -> String {
 /// own endpoint.
 fn is_endpoint(raw: &str, endpoint: &str) -> bool {
     let want = normalize_path(endpoint);
+    if decodes_forever(raw.split('?').next().unwrap_or("")) {
+        return true;
+    }
     let mut level = raw.split(['?', '#']).next().unwrap_or("").to_string();
     for _ in 0..=MAX_DECODES {
         if is_ambiguous(&level) {
@@ -246,6 +249,21 @@ fn is_endpoint(raw: &str, endpoint: &str) -> bool {
 
 /// How many times an origin is assumed to decode a path, at most.
 const MAX_DECODES: usize = 8;
+
+/// A path that is still changing after more decodes than any origin performs.
+/// A real client never sends one, and the readings above stop at MAX_DECODES, so
+/// it is inspected as the endpoint rather than risked.
+fn decodes_forever(path: &str) -> bool {
+    let mut s = path.to_string();
+    for _ in 0..=MAX_DECODES {
+        let next = percent_decode(&s);
+        if next == s {
+            return false;
+        }
+        s = next;
+    }
+    true
+}
 
 /// The query strings an origin could act on. Normally the literal one. If the
 /// path part holds an encoded `?` (a real client never sends one), an origin that
@@ -660,6 +678,12 @@ impl HttpContext for HttpGraphQL {
             return Action::Pause;
         }
 
+        // A path that keeps decoding past any origin's depth hides what it addresses.
+        if decodes_forever(raw.split('?').next().unwrap_or("")) {
+            self.send_http_response(400, vec![("X-Reject-Reason", "Invalid GraphQL request")], None);
+            return Action::Pause;
+        }
+
         // The query string(s) to inspect: the literal one, parsed from the RAW
         // remainder so form_get decodes each value exactly once, plus the readings of
         // an origin that decodes the path before it splits the query (see
@@ -854,6 +878,20 @@ mod tests {
         // An ordinary request has exactly its literal query, read once.
         assert_eq!(query_candidates("/graphql?query=a%2Bb&x=1#f"), vec!["query=a%2Bb&x=1".to_string()]);
         assert!(query_candidates("/graphql").is_empty());
+    }
+
+    #[test]
+    fn a_path_that_keeps_decoding_is_inspected_and_flagged() {
+        // No origin decodes this many times; do not let the cap hide an endpoint behind it.
+        let layered = "/%252525252525252525252525252525252567raphql";
+        assert!(is_endpoint(layered, "/graphql"));
+        assert!(decodes_forever(layered));
+        assert!(decodes_forever("/graphql%25252525252525253Fquery=%7B__schema%7D"));
+        assert!(!decodes_forever("/graphql/a%252fb/%2e%2e"));
+        assert!(!decodes_forever("/%67raphql"));
+        // only the path counts, not a value in the query
+        assert!(!is_endpoint("/other?x=%252525252525252525252525252525252567", "/graphql"));
+        assert!(!is_endpoint("/other", "/graphql"));
     }
 
     #[test]

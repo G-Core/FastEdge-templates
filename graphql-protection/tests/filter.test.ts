@@ -216,6 +216,8 @@ await suite(
       name: `${method} with an encoded ? then a literal ? → the query behind it is inspected (403)`,
       run: async (r: Runner) => blocked(await runFlow(r, { url: `${ORIGIN}/graphql%3Fquery=%7B__schema%7Btypes%7Bname%7D%7D%7D&pad=x?unused=1`, method })),
     })),
+    // More encoding layers than any origin decodes: refused outright, never waved through.
+    { name: "GET behind 18 encoding layers → not allowed", run: async (r) => { const f = await runFlow(r, { url: `${ORIGIN}/graphql%25252525252525253Fquery=%7B__schema%7D`, method: "GET" }); if (f.finalResponse.status < 400) throw new Error(`status ${f.finalResponse.status}`); } },
     { name: "path /gra%09phql%00/other → inspected (403)", run: async (r) => blocked(await post(r, "/gra%09phql%00/other", gql(INTROSPECTION))) },
     ...["/gra%00phql", "/gra%0aphql"].map((path) => ({
       name: `path ${path} → inspected (403)`,
