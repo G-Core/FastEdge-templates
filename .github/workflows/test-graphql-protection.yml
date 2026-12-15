@@ -50,3 +50,16 @@ jobs:
       - name: Filter tests
         working-directory: graphql-protection
         run: pnpm test
+
+      # Rust unit tests run natively (the filter itself is built for wasm32-wasip1), in the
+      # same compiler image as the build step. Path-matching cases that the black-box runner
+      # cannot send (it resolves dot segments itself) live here.
+      - name: Filter unit tests (native)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -v "$WORKSPACE:/usr/src/myapp" \
+            -w "/usr/src/myapp/graphql-protection" \
+            harbor.p.gc.onl/fastedge/fastedge-apps-compiler:0.0.2 \
+            cargo test --target x86_64-unknown-linux-gnu
