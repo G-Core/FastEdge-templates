@@ -57,12 +57,14 @@ async function signJwt(
   payload: Record<string, unknown>,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const builder = new SignJWT(payload)
+  // `iat: null` means "leave iat out" (a validly signed token the auth-app would never issue).
+  const { iat, ...rest } = payload;
+  const builder = new SignJWT(iat === null ? rest : payload)
     .setProtectedHeader({ alg, typ: "JWT" })
     .setExpirationTime(now + ttlSeconds);
   // Let a caller-supplied `iat` (e.g. a future-issued token for the iat check)
   // stand; otherwise stamp it to now.
-  if (payload.iat === undefined) builder.setIssuedAt(now);
+  if (iat === undefined) builder.setIssuedAt(now);
   return await builder.sign(key);
 }
 
@@ -205,6 +207,10 @@ export async function runGateSuites(
     iat: nowSec + 3600,
   });
 
+  // Validly signed, but not what the auth-app issues: no iat, and an empty sub.
+  const noIatJwt = await tier.makeJwt(7200, "user-123", { aud: FILTER_AUDIENCE, iat: null });
+  const emptySubJwt = await tier.makeJwt(7200, "", { aud: FILTER_AUDIENCE });
+
   const cfgDir = await mkdtemp(join(tmpdir(), "sso-filter-cfg-"));
   await writeFile(
     join(cfgDir, ".env"),
@@ -306,6 +312,9 @@ export async function runGateSuites(
           "/auth/%2E%2E%2Fadmin", // uppercase percent-encoding
           "/auth/..%00admin", // null byte
           "/auth/%e2%88%95admin", // unicode division slash
+          "/auth/../admin", // the corpus's plain dot-dot (the runner may resolve it first: gated either way)
+          "/auth/%7fadmin", // DEL
+          "/auth/%c2%85admin", // C1 control (NEL)
         ].map((path) => ({
           name: `traversal ${path} is NOT bypassed → 302`,
           run: async (runner: any) => {
@@ -364,6 +373,30 @@ export async function runGateSuites(
             const r = await runFlow(runner, {
               url: CDN_URL,
               requestHeaders: { cookie: `${CUSTOM_COOKIE}=${futureIatJwt}` },
+            });
+            if (r.finalResponse.status !== 302) {
+              throw new Error(`expected 302, got ${r.finalResponse.status}`);
+            }
+          },
+        },
+        {
+          name: "signed JWT with no iat → 302 (iat is required)",
+          run: async (runner) => {
+            const r = await runFlow(runner, {
+              url: CDN_URL,
+              requestHeaders: { cookie: `${CUSTOM_COOKIE}=${noIatJwt}` },
+            });
+            if (r.finalResponse.status !== 302) {
+              throw new Error(`expected 302, got ${r.finalResponse.status}`);
+            }
+          },
+        },
+        {
+          name: "signed JWT with an empty sub → 302 (a session names a user)",
+          run: async (runner) => {
+            const r = await runFlow(runner, {
+              url: CDN_URL,
+              requestHeaders: { cookie: `${CUSTOM_COOKIE}=${emptySubJwt}` },
             });
             if (r.finalResponse.status !== 302) {
               throw new Error(`expected 302, got ${r.finalResponse.status}`);

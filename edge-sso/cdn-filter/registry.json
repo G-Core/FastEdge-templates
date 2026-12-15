@@ -15,7 +15,7 @@
       "name": "SESSION_SECRET",
       "data_type": "secret",
       "mandatory": false,
-      "descr": "Required when SSO_VARIANT is gate-only or header. HMAC secret verifying HS256 session tokens. Must be identical across both apps.",
+      "descr": "Required when SSO_VARIANT is gate-only or header. HMAC secret verifying HS256 session tokens. Must be identical across both apps, and at least 32 bytes (a shorter value makes the filter refuse every session).",
       "metadata": "{}"
     },
     {

@@ -23,6 +23,7 @@ import {
   report,
   type SuiteResult,
 } from "./filter-suite.js";
+import { SignJWT } from "jose";
 import { defineTestSuite, runTestSuite, runFlow } from "@gcoredev/fastedge-test/test";
 
 // One wasm binary now serves all three variants — SSO_VARIANT picks the
@@ -72,6 +73,45 @@ await track(runFailClosedSuites(WASM, es256Tier));
 
 // --- Fail-closed SSO_VARIANT (new behavior introduced by the merge) ---
 await track(runVariantFailClosedSuite(WASM));
+
+// --- Weak shared secret: a session signed with a SESSION_SECRET under 32 bytes (or the
+// .env.example placeholder) is refused in the HS256 variants, even though the signature is valid. ---
+for (const [label, secret] of [
+  ["a 16-byte secret", "short-secret-16by"],
+  ["the .env.example placeholder", "change-me-to-a-long-random-string"],
+] as const) {
+  for (const variant of ["gate-only", "header"] as const) {
+    const now = Math.floor(Date.now() / 1000);
+    const weakToken = await new SignJWT({ sub: "user-123", aud: FILTER_AUDIENCE })
+      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(now)
+      .setExpirationTime(now + 3600)
+      .sign(new TextEncoder().encode(secret));
+    const weakDir = await mkdtemp(join(tmpdir(), "sso-weak-secret-"));
+    allTempDirs.push(weakDir);
+    await writeFile(
+      join(weakDir, ".env"),
+      [`FASTEDGE_VAR_ENV_SSO_VARIANT=${variant}`, `FASTEDGE_VAR_SECRET_SESSION_SECRET=${secret}`, AUDIENCE_ENV, ""].join("\n"),
+    );
+    const weak = (await runTestSuite(
+      defineTestSuite({
+        wasmPath: WASM,
+        runnerConfig: { dotenv: { enabled: true, path: weakDir } },
+        tests: [
+          {
+            name: `SSO_VARIANT=${variant}: a valid session signed with ${label} → 302`,
+            run: async (runner) => {
+              const r = await runFlow(runner, { url: CDN_URL, requestHeaders: { cookie: `${DEFAULT_COOKIE}=${weakToken}` } });
+              if (r.finalResponse.status !== 302) throw new Error(`expected 302 (weak secret refused), got ${r.finalResponse.status}`);
+            },
+          },
+        ],
+      }),
+    )) as SuiteResult;
+    report(`Weak secret — ${variant}:`, weak);
+    totalFailed += weak.failed;
+  }
+}
 
 // --- Alg pinning: SSO_VARIANT=cookie must stay ES256-only even when
 // SESSION_SECRET is also present in the environment — cross-contamination is
