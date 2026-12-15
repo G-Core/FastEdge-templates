@@ -178,6 +178,23 @@ test("buildJwks: wraps parsed JWK in keys array", () => {
   assert.deepEqual(result, { keys: [jwk] });
 });
 
+test("buildJwks: publishes public members only", () => {
+  const pub = { kty: "EC", crv: "P-256", x: "abc", y: "def", kid: "k1", use: "sig", alg: "ES256" };
+  // An operator who pastes the whole keypair must not publish the private half.
+  // `key_ops: ["sign"]` from a private export would make the public key unusable for verifying.
+  const ec = buildJwks(JSON.stringify({ ...pub, d: "PRIVATE", key_ops: ["sign"], ext: true }));
+  assert.deepEqual(ec, { keys: [pub] });
+  const rsa = buildJwks(
+    JSON.stringify({ kty: "RSA", n: "n", e: "AQAB", d: "d", p: "p", q: "q", dp: "dp", dq: "dq", qi: "qi" }),
+  );
+  assert.deepEqual(rsa, { keys: [{ kty: "RSA", n: "n", e: "AQAB" }] });
+  assert.deepEqual(buildJwks(JSON.stringify({ kty: "oct", k: "SECRET" })), { keys: [{ kty: "oct" }] });
+});
+
+test("buildJwks: refuses a value that is not a JWK object", () => {
+  for (const bad of ["null", "[]", '"abc"', "42"]) assert.throws(() => buildJwks(bad), /JWK/, bad);
+});
+
 test("buildJwks: throws on invalid JSON", () => {
   assert.throws(() => buildJwks("not json"), /SyntaxError|Unexpected/);
 });
