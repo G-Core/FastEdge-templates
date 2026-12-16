@@ -34,12 +34,13 @@ on:
       - "security/traversal-corpus.txt"
       - ".github/workflows/security-audit.yml"
       - ".github/scripts/security-audit.sh"
-  workflow_dispatch:
-  # Whole-tree audit, weekly: a PR audit only reads files the PR changes, so code that
-  # no later PR touches is never re-read. This run audits all tracked source and
+  # Whole-tree audit, on demand: a PR audit only reads files the PR changes, so code that
+  # no later PR touches is never re-read. A manual run audits all tracked source and
   # publishes the result as the job summary and an artifact (there is no PR to comment on).
-  schedule:
-    - cron: "0 5 * * 1"
+  # Manual only, not scheduled: the repository is public, so the summary, artifact and logs
+  # of a run show unfixed findings to everyone. Run it, fix what it finds, then delete the
+  # run (Actions > the run > Delete workflow run) once the findings are dealt with.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -88,6 +89,8 @@ jobs:
         with:
           url: https://puppet-vault.gc.onl
           token: ${{ secrets.VAULT_TOKEN }}
+          # Not exported to later steps: only the audit step maps the key, through its own env.
+          exportEnv: false
           secrets: |
             secret/project_fastedge/fastedge-plugin-sync-app ANTHROPIC_API_KEY | ANTHROPIC_API_KEY ;
 
@@ -123,14 +126,21 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR_NUMBER" --body-file audit_body.md || echo "Comment post failed (non-fatal)."
 
-      # Scheduled and manual runs have no PR: publish the findings as the job summary and
-      # keep them as an artifact. No secrets here, no agent.
+      # Manual runs have no PR: publish the findings as the job summary and keep them as
+      # an artifact. No secrets here, no agent. A run that produced no report says so,
+      # so a green run is never mistaken for a clean audit.
       - name: Publish audit summary
-        if: ${{ github.event_name != 'pull_request' && hashFiles('audit_body.md') != '' }}
-        run: cat audit_body.md >> "$GITHUB_STEP_SUMMARY"
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ -s audit_body.md ]; then
+            cat audit_body.md
+          else
+            printf '## Security audit\n\nThe audit produced no report (no Anthropic key, the Claude CLI failed, or no source in scope). See the step logs. This is not a clean result.\n'
+          fi >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep audit result
         if: ${{ github.event_name != 'pull_request' && hashFiles('audit_body.md') != '' }}
+        continue-on-error: true # advisory: an artifact-service failure must not red the check
         uses: actions/upload-artifact@v4
         with:
           name: security-audit

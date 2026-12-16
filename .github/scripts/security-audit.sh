@@ -141,7 +141,9 @@ rest). In particular:
 SETTINGS PASS (do this after the per-file review). The template folders involved
 are: $TEMPLATES
 For each, read its registry.json, .env.example, README.md and context/ docs (if
-present). List every setting that enables, disables, allows or limits something,
+present). Registries and .env.example files often sit in the component folders
+(for example edge-sso/auth-app and edge-sso/cdn-filter), not at the template root:
+list the template's folders and read them all. List every setting that enables, disables, allows or limits something,
 what the documentation says it does, and then find every code path that must honour
 it. Find them by searching the template for the setting's name, and read at most
 $SETTINGS_EXTRA files beyond the list above (the settings, README and docs files
