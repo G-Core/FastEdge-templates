@@ -24,3 +24,5 @@
 /auth/%2E%2E%2Fadmin
 /auth/..%00admin
 /auth/%e2%88%95admin
+/auth/%7fadmin
+/auth/%c2%85admin

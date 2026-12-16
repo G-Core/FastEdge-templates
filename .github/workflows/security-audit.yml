@@ -27,10 +27,19 @@ on:
       - "**/*.jsx"
       - "**/*.mjs"
       - "**/*.cjs"
+      - ".github/**/*.yml"
+      - ".github/**/*.yaml"
+      - ".github/**/*.sh"
       - "SECURITY-REVIEW.md"
       - "security/traversal-corpus.txt"
       - ".github/workflows/security-audit.yml"
       - ".github/scripts/security-audit.sh"
+  # Whole-tree audit, on demand: a PR audit only reads files the PR changes, so code that
+  # no later PR touches is never re-read. A manual run audits all tracked source and
+  # publishes the result as the job summary and an artifact (there is no PR to comment on).
+  # Manual only, not scheduled: the repository is public, so the summary, artifact and logs
+  # of a run show unfixed findings to everyone. Run it, fix what it finds, then delete the
+  # run (Actions > the run > Delete workflow run) once the findings are dealt with.
   workflow_dispatch:
 
 permissions:
@@ -42,13 +51,15 @@ jobs:
     name: Advisory security audit
     runs-on: [self-hosted, ubuntu-22-04, regular]
     # Same-repo PRs (and manual runs) only — fork PRs have no Vault token.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0 # need base..head for the diff
+          # The agent can read the working tree; do not leave the job token in .git/config.
+          persist-credentials: false
 
       # Run the audit orchestration (script + rubric + corpus) from the base ref,
       # not the PR's copy, so a PR cannot change what executes while secrets are in
@@ -78,6 +89,8 @@ jobs:
         with:
           url: https://puppet-vault.gc.onl
           token: ${{ secrets.VAULT_TOKEN }}
+          # Not exported to later steps: only the audit step maps the key, through its own env.
+          exportEnv: false
           secrets: |
             secret/project_fastedge/fastedge-plugin-sync-app ANTHROPIC_API_KEY | ANTHROPIC_API_KEY ;
 
@@ -102,7 +115,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ steps.creds.outputs.ANTHROPIC_API_KEY }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.sha }}
-          MAX_FILES: "60"
+          MAX_FILES: "100"
         run: bash .github/scripts/security-audit.sh
 
       # Post step: holds GH_TOKEN but runs no agent. Posts the redacted result.
@@ -112,3 +125,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR_NUMBER" --body-file audit_body.md || echo "Comment post failed (non-fatal)."
+
+      # Manual runs have no PR: publish the findings as the job summary and keep them as
+      # an artifact. No secrets here, no agent. A run that produced no report says so,
+      # so a green run is never mistaken for a clean audit.
+      - name: Publish audit summary
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ -s audit_body.md ]; then
+            cat audit_body.md
+          else
+            printf '## Security audit\n\nThe audit produced no report (no Anthropic key, the Claude CLI failed, or no source in scope). See the step logs. This is not a clean result.\n'
+          fi >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep audit result
+        if: ${{ github.event_name != 'pull_request' && hashFiles('audit_body.md') != '' }}
+        continue-on-error: true # advisory: an artifact-service failure must not red the check
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit
+          path: audit_body.md
+          retention-days: 90
