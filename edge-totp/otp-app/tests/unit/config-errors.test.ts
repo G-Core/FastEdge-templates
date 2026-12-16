@@ -53,3 +53,18 @@ test("a malformed JWKS setting does not name the variable on the public JWKS rou
     delete fe.env.MFA_PROOF_PUBLIC_JWK;
   }
 });
+
+test("the public JWKS route never serves private key members", async () => {
+  saved = {};
+  fe.env.MFA_PROOF_PUBLIC_JWK = JSON.stringify({ kty: "EC", crv: "P-256", x: "abc", y: "def", d: "PRIVATE-SCALAR" });
+  try {
+    const r = await call(new Request("https://x/auth/totp/.well-known/jwks.json"));
+    assert.equal(r.status, 200);
+    const text = await r.text();
+    assert.ok(!text.includes("PRIVATE-SCALAR") && !text.includes('"d"'), text);
+    assert.equal(JSON.parse(text).keys[0].x, "abc");
+  } finally {
+    delete fe.env.MFA_PROOF_PUBLIC_JWK;
+  }
+});
+

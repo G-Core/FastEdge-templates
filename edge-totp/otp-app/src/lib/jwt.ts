@@ -196,6 +196,18 @@ export async function verifyEnrollCookie(
  * MFA_PROOF_PUBLIC_JWK (see storage-and-secrets.md).
  */
 export function buildJwks(publicJwkJson: string): { keys: unknown[] } {
-  const parsed = JSON.parse(publicJwkJson);
-  return { keys: [parsed] };
+  const parsed: unknown = JSON.parse(publicJwkJson);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("JWK must be an object");
+  }
+  // Defence in depth: publish only public JWK members. If an operator pastes a JWK
+  // that still carries private key material (EC/RSA `d`, CRT factors, symmetric `k`),
+  // drop it so the public endpoint can never leak the key.
+  const publicJwk: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (PUBLIC_JWK_FIELDS.has(k)) publicJwk[k] = v;
+  }
+  return { keys: [publicJwk] };
 }
+
+const PUBLIC_JWK_FIELDS = new Set(["kty", "crv", "x", "y", "n", "e", "kid", "use", "alg"]);
