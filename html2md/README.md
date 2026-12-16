@@ -32,3 +32,13 @@ When conversion is enabled, the filter:
 - Conversion happens at end of stream, so large responses are processed after full body arrival.
 - Request path metadata is decoded lossily for logs; invalid UTF-8 in the path does not fail the request.
 - Non-HTML responses pass through unchanged.
+
+## Testing
+
+Black-box tests drive the compiled wasm through [`@gcoredev/fastedge-test`](https://www.npmjs.com/package/@gcoredev/fastedge-test):
+
+```bash
+pnpm install
+cargo build --release
+pnpm test
+```

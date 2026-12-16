@@ -34,3 +34,13 @@ If `COOKIE_NAME` is unset, or none of `SECURE`, `HTTPONLY`, `SAMESITE` is `true`
 - Duplicate `Set-Cookie` headers are preserved: the host collapses them to one, so the filter clears the header and re-adds each cookie as its own occurrence.
 - Empty segments (e.g. from a trailing `;`) are dropped when re-joining, so no stray separators are emitted.
 - Headers are only rewritten when at least one cookie value actually changes.
+
+## Testing
+
+Black-box tests drive the compiled wasm through [`@gcoredev/fastedge-test`](https://www.npmjs.com/package/@gcoredev/fastedge-test):
+
+```bash
+pnpm install
+cargo build --release
+pnpm test
+```
