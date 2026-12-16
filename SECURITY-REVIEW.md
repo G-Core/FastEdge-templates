@@ -205,6 +205,10 @@ changes stored state from a form or fetch POST.
   the endpoint requires it, and the response's `InResponseTo`
   and the request id inside the relay state must each equal it. A missing cookie or a
   mismatch is refused, not skipped.
+  This assumes SP-initiated, HTTP-POST SAML, which is what the templates use. An ACS that
+  also accepts an IdP-initiated (unsolicited) response or another binding has no login
+  start to bind to: report that as a finding for the owners to decide, not as a missing
+  check.
 - **One-time values** (tickets, codes, enrolment cookies) are consumed *before*
   the action they authorise, with an atomic operation where the platform has one
   (`incr`), and are never accepted twice. Where the platform has no atomic or
