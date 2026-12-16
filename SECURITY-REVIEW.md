@@ -194,6 +194,17 @@ changes stored state from a form or fetch POST.
   A request with no such header is not a browser and is allowed. Without this, a
   page on another site can submit the form with the attacker's own ticket and sign
   the victim's browser in as the attacker (login CSRF).
+  **One exception, and only this one: the SAML assertion consumer service (ACS) POST**,
+  where the identity provider posts the user's browser to the endpoint, so a
+  `Sec-Fetch-Site` check there would break every login. Do not report its absence on
+  the ACS and do not recommend it. Every other state-changing handler, including OAuth
+  callbacks and `/verify` and `/activate`, stays subject to the check. On the ACS, check
+  the binding to the browser instead: a cookie set when this browser started the login
+  holds the request id (host-only, `__Host-` prefix where the platform allows it, and a
+  second cookie of the same name is refused, so a sibling subdomain cannot supply it),
+  the endpoint requires it, and the response's `InResponseTo`
+  and the request id inside the relay state must each equal it. A missing cookie or a
+  mismatch is refused, not skipped.
 - **One-time values** (tickets, codes, enrolment cookies) are consumed *before*
   the action they authorise, with an atomic operation where the platform has one
   (`incr`), and are never accepted twice. Where the platform has no atomic or
@@ -246,7 +257,12 @@ differently, the filter's decision does not describe what the origin does.
   reaches the origin (refusing is fail-closed and is not a finding).
 - **Framing.** Chunked or streamed bodies, a body larger than the buffer, a request
   where `end_of_stream` is never seen, a body on a method that normally has none. A
-  hook that cannot see the whole body fails closed, or the limit is documented.
+  hook that cannot see the whole body fails closed. The only other acceptable outcome
+  is a hard limit that the origin enforces itself, no larger than what the filter
+  inspects and applied before the origin parses the body, stated in the template's
+  security notes, so that content past the filter's limit is never parsed. A body forwarded
+  with part of it uninspected, a limit that is merely mentioned, or a body skipped
+  without saying so, is a finding.
 
 ## 13. Fail closed on error
 
