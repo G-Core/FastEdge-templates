@@ -39,10 +39,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Import credentials from Vault
-        uses: hashicorp/vault-action@v3
+        uses: hashicorp/vault-action@4c06c5ccf5c0761b6029f56cfb1dcf5565918a3b # v3.4.0
         id: creds
         with:
           url: https://puppet-vault.gc.onl
@@ -69,7 +69,7 @@ jobs:
           template_dir: ${{ inputs.registry_dir }}
 
       - name: Deploy ${{ inputs.template }} to preprod
-        uses: gcore-github-actions/fastedge/deploy-template@v1
+        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
         with:
           api_key: ${{ steps.creds.outputs.PREPROD_API_KEY }}
           api_url: ${{ steps.creds.outputs.PREPROD_API_URL }}
@@ -82,7 +82,7 @@ jobs:
 
       - name: Deploy ${{ inputs.template }} to prod
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: gcore-github-actions/fastedge/deploy-template@v1
+        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
         with:
           api_key: ${{ steps.creds.outputs.PROD_API_KEY }}
           api_url: ${{ steps.creds.outputs.PROD_API_URL }}
