@@ -1,5 +1,5 @@
 name: "Build Rust WASM"
-description: "Builds a Rust cdylib package to wasm32-wasip1 using the FastEdge compiler image."
+description: "Builds a Rust cdylib package to wasm32-wasip1 in the shared FastEdge build image (.github/build-image)."
 inputs:
   rust_package:
     description: "Cargo package name (hyphens allowed; output filename uses underscores)"
@@ -24,7 +24,7 @@ runs:
         docker run --rm \
           -v "$WORKSPACE:/usr/src/myapp" \
           -w "/usr/src/myapp/$WORKING_DIR" \
-          harbor.p.gc.onl/fastedge/fastedge-apps-compiler:0.0.2 \
+          "$(cat "$WORKSPACE/.github/build-image")" \
           cargo build --release --target wasm32-wasip1 --package "$RUST_PACKAGE"
 
     - name: Copy wasm to output path
