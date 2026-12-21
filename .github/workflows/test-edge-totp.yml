@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "edge-totp/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-edge-totp.yml"
   workflow_dispatch:
 
 permissions:

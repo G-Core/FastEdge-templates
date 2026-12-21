@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "html2md/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-html2md.yml"
   workflow_dispatch:
 
 permissions:

@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "harden-cookies/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-harden-cookies.yml"
   workflow_dispatch:
 
 permissions:

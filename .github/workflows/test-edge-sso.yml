@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "edge-sso/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-edge-sso.yml"
   workflow_dispatch:
 
 permissions:

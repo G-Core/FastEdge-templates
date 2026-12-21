@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "graphql-protection/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-graphql-protection.yml"
   workflow_dispatch:
 
 permissions:
