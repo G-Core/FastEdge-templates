@@ -16,4 +16,3 @@ jobs:
     uses: ./.github/workflows/_publish_rs.yml
     with:
       template: harden-cookies
-    secrets: inherit
