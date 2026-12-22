@@ -13,21 +13,21 @@
     },
     {
       "name": "HTTPONLY",
-      "data_type": "boolean",
+      "data_type": "bool",
       "descr": "Add 'HttpOnly' attribute",
       "mandatory": true,
       "metadata": "{\"default_value\":\"false\"}"
     },
     {
       "name": "SAMESITE",
-      "data_type": "boolean",
+      "data_type": "bool",
       "descr": "Add 'SameSite=Strict' attribute and value",
       "mandatory": true,
       "metadata": "{\"default_value\":\"false\"}"
     },
     {
       "name": "SECURE",
-      "data_type": "boolean",
+      "data_type": "bool",
       "descr": "Add 'Secure' attribute",
       "mandatory": true,
       "metadata": "{\"default_value\":\"false\"}"
