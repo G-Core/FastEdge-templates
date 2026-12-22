@@ -14,7 +14,7 @@ permissions:
 jobs:
   validate:
     name: Validate fastedge-plugin-source contract
-    runs-on: [self-hosted, ubuntu-22-04, regular]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
