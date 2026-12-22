@@ -49,18 +49,10 @@ jobs:
           url: https://puppet-vault.gc.onl
           token: ${{ secrets.VAULT_TOKEN }}
           secrets: |
-            secret/project_fastedge/harbor-robot-account username | HARBOR_LOGIN ;
-            secret/project_fastedge/harbor-robot-account password | HARBOR_PASSWORD ;
             secret/project_fastedge/gcore_api/preprod apitoken | PREPROD_API_KEY ;
             secret/project_fastedge/gcore_api/preprod hostname | PREPROD_API_URL ;
             secret/project_fastedge/gcore_api/prod apitoken | PROD_API_KEY ;
             secret/project_fastedge/gcore_api/prod hostname | PROD_API_URL ;
-
-      - name: Login to Harbor and pull compiler
-        uses: ./.github/setup-harbor-pull
-        with:
-          harbor_login: ${{ steps.creds.outputs.HARBOR_LOGIN }}
-          harbor_password: ${{ steps.creds.outputs.HARBOR_PASSWORD }}
 
       - name: Build ${{ inputs.template }}
         uses: ./.github/build-rust

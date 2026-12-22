@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "harden-cookies/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-harden-cookies.yml"
   workflow_dispatch:
 
 permissions:
@@ -12,27 +15,12 @@ permissions:
 jobs:
   test:
     name: Build and test harden-cookies
-    runs-on: [self-hosted, ubuntu-22-04, regular]
+    # No secrets: the build image is public, so a GitHub-hosted runner is enough.
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Import credentials from Vault
-        uses: hashicorp/vault-action@4c06c5ccf5c0761b6029f56cfb1dcf5565918a3b # v3.4.0
-        id: creds
-        with:
-          url: https://puppet-vault.gc.onl
-          token: ${{ secrets.VAULT_TOKEN }}
-          secrets: |
-            secret/project_fastedge/harbor-robot-account username | HARBOR_LOGIN ;
-            secret/project_fastedge/harbor-robot-account password | HARBOR_PASSWORD ;
-
-      - name: Login to Harbor and pull compiler
-        uses: ./.github/setup-harbor-pull
-        with:
-          harbor_login: ${{ steps.creds.outputs.HARBOR_LOGIN }}
-          harbor_password: ${{ steps.creds.outputs.HARBOR_PASSWORD }}
 
       - name: Setup Node.js and install dependencies
         uses: ./.github/setup-node

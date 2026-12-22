@@ -40,7 +40,7 @@ FastEdge-templates/
 
 Each template directory is fully self-contained:
 
-- Its own build toolchain config (`.cargo/config.toml`, `package.json`, etc.)
+- Its own build toolchain config (`rust-toolchain.toml`, `.cargo/config.toml`, `package.json`, etc.). CI builds Rust in the shared FastEdge build image named in `.github/build-image` (pinned by digest); the `rust-toolchain.toml` picks the Rust version there and on your machine
 - Its own lockfiles
 - Its own `README.md` for public consumers
 - Its own `registry.json` for the Gcore portal
