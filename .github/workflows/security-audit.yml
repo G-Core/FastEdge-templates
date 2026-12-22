@@ -55,7 +55,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # need base..head for the diff
           # The agent can read the working tree; do not leave the job token in .git/config.
@@ -83,7 +83,7 @@ jobs:
       # the check. continue-on-error keeps each visible in logs but non-fatal; the
       # audit step then finds no key and skips cleanly (exit 0).
       - name: Import Anthropic key from Vault
-        uses: hashicorp/vault-action@v3
+        uses: hashicorp/vault-action@4c06c5ccf5c0761b6029f56cfb1dcf5565918a3b # v3.4.0
         id: creds
         continue-on-error: true
         with:
@@ -98,7 +98,7 @@ jobs:
       # repo root, which has no package.json (templates are standalone). We just
       # need npm to install the CLI globally.
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         continue-on-error: true
         with:
           node-version: "24.22.1"
@@ -141,7 +141,7 @@ jobs:
       - name: Keep audit result
         if: ${{ github.event_name != 'pull_request' && hashFiles('audit_body.md') != '' }}
         continue-on-error: true # advisory: an artifact-service failure must not red the check
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: security-audit
           path: audit_body.md
