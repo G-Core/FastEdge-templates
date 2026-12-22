@@ -335,9 +335,9 @@ reader.
   leftover tools or images. Checked in the organisation settings, not in this tree.
 
 Also: an agent that reads PR content is read-only, treats that content as data, and its
-output is redacted before it is posted. A publish workflow runs only from the default
-branch and only for its template's paths; it builds without keys, and each deploy holds
-only its own environment's key.
+output is redacted before it is posted. Production publishing runs only on pushes to the
+default branch for its template's paths; manual runs may deploy other branches to preprod.
+Builds hold no keys, and each deploy holds only its own environment's key.
 
 ---
 
