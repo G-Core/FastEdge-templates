@@ -8,8 +8,8 @@ packages:
 catalog:
   "@gcoredev/fastedge-test": ^0.4.4
   "@gcoredev/fastedge-sdk-js": ^2.8.0
-  jose: ^6.2.2
-  tsx: ^4.20.6
+  jose: ^6.3.1
+  tsx: ^4.23.16
 
 onlyBuiltDependencies:
   - esbuild
