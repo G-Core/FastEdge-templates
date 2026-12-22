@@ -10,6 +10,6 @@
   },
   "devDependencies": {
     "@gcoredev/fastedge-test": "^0.4.1",
-    "tsx": "^4.20.6"
+    "tsx": "^4.23.16"
   }
 }
