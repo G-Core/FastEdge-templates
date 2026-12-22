@@ -14,5 +14,6 @@ permissions:
 jobs:
   publish:
     uses: ./.github/workflows/_publish_rs.yml
+    secrets: inherit
     with:
       template: html2md

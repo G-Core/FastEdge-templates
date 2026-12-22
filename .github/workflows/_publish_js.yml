@@ -37,6 +37,7 @@ jobs:
     name: Build and publish ${{ inputs.template }}
     runs-on: ubuntu-latest
     # Holds the preprod and prod API keys and allows main only, so only a run from main can deploy.
+    # A called workflow sees environment secrets only when its caller passes `secrets: inherit`.
     environment: main-only
 
     steps:

@@ -22,6 +22,7 @@ permissions:
 jobs:
   otp-app:
     uses: ./.github/workflows/_publish_js.yml
+    secrets: inherit
     with:
       template: totp-app
       working_directory: edge-totp
@@ -31,6 +32,7 @@ jobs:
 
   otp-filter:
     uses: ./.github/workflows/_publish_rs.yml
+    secrets: inherit
     with:
       template: totp-filter
       rust_package: totp-filter
