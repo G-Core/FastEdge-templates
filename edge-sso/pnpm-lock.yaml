@@ -19,20 +19,20 @@ catalogs:
       specifier: ^24.6.0
       version: 24.13.2
     '@xmldom/xmldom':
-      specifier: ^0.8.15
-      version: 0.8.15
+      specifier: ^0.9.12
+      version: 0.9.12
     hono:
       specifier: ^4.13.17
       version: 4.13.17
     jose:
-      specifier: ^6.2.2
-      version: 6.2.3
+      specifier: ^6.3.1
+      version: 6.3.1
     npm-run-all2:
-      specifier: ^9.0.1
-      version: 9.0.1
+      specifier: ^9.1.0
+      version: 9.1.0
     tsx:
-      specifier: ^4.20.6
-      version: 4.22.4
+      specifier: ^4.23.16
+      version: 4.23.16
     typescript:
       specifier: ~5.9.3
       version: 5.9.3
@@ -51,16 +51,16 @@ importers:
         version: 1.14.3
       '@xmldom/xmldom':
         specifier: 'catalog:'
-        version: 0.8.15
+        version: 0.9.12
       hono:
         specifier: 'catalog:'
         version: 4.13.17
       jose:
         specifier: 'catalog:'
-        version: 6.2.3
+        version: 6.3.1
       xmldsigjs:
         specifier: 'catalog:'
-        version: 2.8.7(@xmldom/xmldom@0.8.15)
+        version: 2.8.7(@xmldom/xmldom@0.9.12)
     devDependencies:
       '@gcoredev/fastedge-sdk-js':
         specifier: 'catalog:'
@@ -73,10 +73,10 @@ importers:
         version: 24.13.2
       npm-run-all2:
         specifier: 'catalog:'
-        version: 9.0.1
+        version: 9.1.0
       tsx:
         specifier: 'catalog:'
-        version: 4.22.4
+        version: 4.23.16
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -88,10 +88,10 @@ importers:
         version: 0.4.4(@types/react@19.2.17)
       jose:
         specifier: 'catalog:'
-        version: 6.2.3
+        version: 6.3.1
       tsx:
         specifier: 'catalog:'
-        version: 4.22.4
+        version: 4.23.16
 
 packages:
 
@@ -550,9 +550,9 @@ packages:
   '@types/ws@8.18.1':
     resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
 
-  '@xmldom/xmldom@0.8.15':
-    resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
-    engines: {node: '>=10.0.0'}
+  '@xmldom/xmldom@0.9.12':
+    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
+    engines: {node: '>=14.6'}
 
   accepts@1.3.8:
     resolution: {integrity: sha512-PYAthTa2m2VKxuvSD3DPC/Gy+U+sOA1LAuT8mkmRuvw+NACSaeXEQ+NHcVF7rONl6qcaxV3Uuemwawk+7+SJLw==}
@@ -575,12 +575,12 @@ packages:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
     engines: {node: '>=8'}
 
-  ansi-styles@6.2.3:
-    resolution: {integrity: sha512-4Dj6M28JB+oAH8kFkTLUo+a2jwOFkuqb3yucU0CANcRRUbxS0cP0nZYCGjcc3BNXwRIsUVmDGgzawme7zvJHvg==}
-    engines: {node: '>=12'}
-
   arg@5.0.2:
     resolution: {integrity: sha512-PYjyFOLKQ9y57JvQ6QLo8dAgNqswh8M1RMJYdQduT6xbWSgK36P/Z/v+p888pM69jMMfS8Xd8F6I1kQ/I9HUGg==}
+
+  argsclopts@1.1.1:
+    resolution: {integrity: sha512-6WxZv61e68WtkWfKkZSMJ85ErP5DKMr2O8J9cJ9AF/55fAJKq4PzPyVCmP26LGqtqyYhbLcZCAwlUiACYl0sZQ==}
+    engines: {node: ^22.13.0 || >=24, npm: '>=10'}
 
   array-flatten@1.1.1:
     resolution: {integrity: sha512-PCVAQswWemu6UdxsDFFX/+gVeYqKAod3D3UVm91jHwynguOwAvYPhx8nNlM++NqRcK6CxxpUafjmhIdKiHibqg==}
@@ -771,8 +771,8 @@ packages:
     resolution: {integrity: sha512-FFUtZMpoZ8RqHS3XeXEmHWLA4thH+ZxCv2lOiPIn1Xc7CxrqhWzNSDzD+/chS/zbYezmiwWLdQC09JdQKmthOw==}
     engines: {node: '>=20'}
 
-  jose@6.2.3:
-    resolution: {integrity: sha512-YYVDInQKFJfR/xa3ojUTl8c2KoTwiL1R5Wg9YCydwH0x0B9grbzlg5HC7mMjCtUJjbQ/YnGEZIhI5tCgfTb4Hw==}
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   jsesc@3.1.0:
     resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
@@ -797,10 +797,6 @@ packages:
   media-typer@0.3.0:
     resolution: {integrity: sha512-dq+qelQ9akHpcOl/gUVRTxVIOkAJ1wR3QAvb4RsVjS8oVoFjDGTc679wJYmUmknUF5HwMLOgb5O+a3KxfWapPQ==}
     engines: {node: '>= 0.6'}
-
-  memorystream@0.3.1:
-    resolution: {integrity: sha512-S3UwM3yj5mtUSEfP41UZmt/0SCoVYUcU1rkXv+BQ5Ig8ndL4sPoJNBUJERafdPb5jjHJGuMgytgKvKIf58XNBw==}
-    engines: {node: '>= 0.10.0'}
 
   merge-descriptors@1.0.3:
     resolution: {integrity: sha512-gaNvAS7TZ897/rVaZ0nMtAyxNyi/pdbjbAwUpFQpN70GqnVfOiXpeUUMKRBmzXaSQ8DdTX4/0ms62r2K+hE6mQ==}
@@ -836,8 +832,8 @@ packages:
     resolution: {integrity: sha512-tdt4aFn9QamlhdN3HV2D2ccpBwO5/fyjjbXUxYA6uBjyekMZcZvDq0aSj9t5Jo+tih6AYFnt/cuIRn9013e0Uw==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  npm-run-all2@9.0.1:
-    resolution: {integrity: sha512-ZtK8WXZBUA9x0XD6nxYdFLe86FxpkCTq2LiQxzX0LeXQY/vyAigQZXjjj/xfTwgV4Yqe/vYNIq2W09lrHKTcuQ==}
+  npm-run-all2@9.1.0:
+    resolution: {integrity: sha512-zYpHPU7vMd/GeR1rRa4ZCd+Xt8/OdTSQELWeje6SE+amea/nWfyiYLj33h14G7w2odDzDH0sdXqBCrHgKSwjXA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0, npm: '>= 10'}
     hasBin: true
 
@@ -868,9 +864,9 @@ packages:
     resolution: {integrity: sha512-QP88BAKvMam/3NxH6vj2o21R6MjxZUAd6nlwAS/pnGvN9IVLocLHxGYIzFhg6fUQ+5th6P4dv4eW9jX3DSIj7A==}
     engines: {node: '>=12'}
 
-  pidtree@0.6.1:
-    resolution: {integrity: sha512-e0F9AOF1JMrCfBsyJOwU9lNvQ0WtXTq0j/4jk0BQ5JSI9VAybPXmDpPRw/2FQ3e5d3ZFN1mLh7jW99m/jjaptw==}
-    engines: {node: '>=0.10'}
+  pidtree@1.0.0:
+    resolution: {integrity: sha512-avfAvjB9Dd0wdj3rjJX//yS+G79OO0KrS5pJHFJENjYGX6N4SMgEDBBI/yFy0lloOYSaC6XQxzpOAMPfSYFV/Q==}
+    engines: {node: '>=18'}
     hasBin: true
 
   pkijs@3.4.0:
@@ -1011,8 +1007,8 @@ packages:
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
 
-  tsx@4.22.4:
-    resolution: {integrity: sha512-X8EX+XV4QR5xCsrgxaED954zTDfY8KqlDtskKEL0cHhyS/P8b4IFOvGDQpsC9Q1XnLq915wEfwwY/zzskCtmhg==}
+  tsx@4.23.16:
+    resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -1497,7 +1493,7 @@ snapshots:
     dependencies:
       '@types/node': 24.13.2
 
-  '@xmldom/xmldom@0.8.15': {}
+  '@xmldom/xmldom@0.9.12': {}
 
   accepts@1.3.8:
     dependencies:
@@ -1514,9 +1510,9 @@ snapshots:
 
   ansi-regex@5.0.1: {}
 
-  ansi-styles@6.2.3: {}
-
   arg@5.0.2: {}
+
+  argsclopts@1.1.1: {}
 
   array-flatten@1.1.1: {}
 
@@ -1753,7 +1749,7 @@ snapshots:
 
   isexe@4.0.0: {}
 
-  jose@6.2.3: {}
+  jose@6.3.1: {}
 
   jsesc@3.1.0: {}
 
@@ -1768,8 +1764,6 @@ snapshots:
   math-intrinsics@1.1.0: {}
 
   media-typer@0.3.0: {}
-
-  memorystream@0.3.1: {}
 
   merge-descriptors@1.0.3: {}
 
@@ -1791,13 +1785,12 @@ snapshots:
 
   npm-normalize-package-bin@6.0.0: {}
 
-  npm-run-all2@9.0.1:
+  npm-run-all2@9.1.0:
     dependencies:
-      ansi-styles: 6.2.3
+      argsclopts: 1.1.1
       cross-spawn: 7.1.2
-      memorystream: 0.3.1
       picomatch: 4.0.4
-      pidtree: 0.6.1
+      pidtree: 1.0.0
       read-package-json-fast: 6.0.0
       shell-quote: 1.12.0
       which: 7.0.0
@@ -1838,7 +1831,7 @@ snapshots:
 
   picomatch@4.0.4: {}
 
-  pidtree@0.6.1: {}
+  pidtree@1.0.0: {}
 
   pkijs@3.4.0:
     dependencies:
@@ -2004,7 +1997,7 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tsx@4.22.4:
+  tsx@4.23.16:
     dependencies:
       esbuild: 0.28.1
     optionalDependencies:
@@ -2052,20 +2045,20 @@ snapshots:
 
   ws@8.23.4: {}
 
-  xml-core@1.2.5(@xmldom/xmldom@0.8.15)(xpath@0.0.34):
+  xml-core@1.2.5(@xmldom/xmldom@0.9.12)(xpath@0.0.34):
     dependencies:
-      '@xmldom/xmldom': 0.8.15
+      '@xmldom/xmldom': 0.9.12
       tslib: 2.8.1
       xpath: 0.0.34
 
-  xmldsigjs@2.8.7(@xmldom/xmldom@0.8.15):
+  xmldsigjs@2.8.7(@xmldom/xmldom@0.9.12):
     dependencies:
       asn1js: 3.0.10
       pkijs: 3.4.0
       pvtsutils: 1.3.6
       pvutils: 1.1.5
       tslib: 2.8.1
-      xml-core: 1.2.5(@xmldom/xmldom@0.8.15)(xpath@0.0.34)
+      xml-core: 1.2.5(@xmldom/xmldom@0.9.12)(xpath@0.0.34)
       xpath: 0.0.34
     transitivePeerDependencies:
       - '@xmldom/xmldom'

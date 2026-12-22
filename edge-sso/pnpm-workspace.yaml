@@ -9,11 +9,11 @@ catalog:
   "@gcoredev/fastedge-test": ^0.4.4
   "@peculiar/x509": ^1.14.3
   "@types/node": ^24.6.0
-  "@xmldom/xmldom": ^0.8.15
+  "@xmldom/xmldom": ^0.9.12
   hono: ^4.13.17
-  jose: ^6.2.2
-  npm-run-all2: ^9.0.1
-  tsx: ^4.20.6
+  jose: ^6.3.1
+  npm-run-all2: ^9.1.0
+  tsx: ^4.23.16
   typescript: ~5.9.3
   xmldsigjs: ^2.8.5
 
