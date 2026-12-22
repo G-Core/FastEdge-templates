@@ -1,0 +1,101 @@
+name: Deploy template
+
+# Reusable workflow: deploy one built wasm (an artifact of the calling run) as a portal
+# template to preprod or prod. Each runs in its own environment, which holds only that
+# portal's API_KEY and API_URL and allows main only, so no job holds both keys and the
+# build never holds either. A called workflow sees environment secrets only when every
+# caller up the chain passes `secrets: inherit`.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: preprod or prod
+        required: true
+        type: string
+      template:
+        description: Template name (job label, artifact name)
+        required: true
+        type: string
+      registry_dir:
+        description: Dir holding registry.json / instructions.md
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.template }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download ${{ inputs.template }} wasm
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: wasm-${{ inputs.template }}
+          path: wasm-artifact
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.22.1
+
+      - name: Read ${{ inputs.template }} registry
+        id: registry
+        uses: ./.github/read-template-registry
+        with:
+          template_dir: ${{ inputs.registry_dir }}
+
+      - name: Deploy ${{ inputs.template }} to preprod
+        if: inputs.environment == 'preprod'
+        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
+        with:
+          api_key: ${{ secrets.API_KEY }}
+          api_url: ${{ secrets.API_URL }}
+          wasm_file: wasm-artifact/template.wasm
+          template_name: ${{ steps.registry.outputs.preprod_name }}
+          template_id: ${{ steps.registry.outputs.preprod_template_id }}
+          short_descr: ${{ steps.registry.outputs.preprod_descr }}
+          long_descr: ${{ steps.registry.outputs.instructions }}
+          params: ${{ steps.registry.outputs.preprod_params }}
+
+      - name: Deploy ${{ inputs.template }} to prod
+        if: inputs.environment == 'prod'
+        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
+        with:
+          api_key: ${{ secrets.API_KEY }}
+          api_url: ${{ secrets.API_URL }}
+          wasm_file: wasm-artifact/template.wasm
+          template_name: ${{ steps.registry.outputs.name }}
+          template_id: ${{ steps.registry.outputs.template_id }}
+          short_descr: ${{ steps.registry.outputs.descr }}
+          long_descr: ${{ steps.registry.outputs.instructions }}
+          params: ${{ steps.registry.outputs.params }}
+
+      # Disabled for now — this is the first attempt anywhere in the ecosystem at wiring
+      # ONBOARDING_CHECKLIST.md's Stage 5 automation (no SDK repo sends this dispatch yet
+      # either). Revisit in a future session before enabling; until then the plugin pipeline
+      # only picks up fastedge-templates changes via manual workflow_dispatch.
+      # - name: Notify fastedge-plugin of doc changes
+      #   if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      #   run: |
+      #     curl -sf -X POST \
+      #       -H "Accept: application/vnd.github+json" \
+      #       -H "Authorization: Bearer ${{ secrets.FASTEDGE_PLUGIN_DISPATCH_TOKEN }}" \
+      #       https://api.github.com/repos/G-Core/fastedge-plugin/dispatches \
+      #       -d '{
+      #         "event_type": "fastedge-ref-update",
+      #         "client_payload": {
+      #           "source_repo_id": "fastedge-templates",
+      #           "ref": "${{ github.ref_name }}",
+      #           "commit": "${{ github.sha }}"
+      #         }
+      #       }'
