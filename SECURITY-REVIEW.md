@@ -3,7 +3,7 @@ doc_type: policy
 audience: bot+human
 lang: en
 tags: ["security", "review", "pre-merge", "filters", "auth"]
-last_modified: 2026-12-14T00:00:00Z
+last_modified: 2026-12-22T00:00:00Z
 copyright: "© 2026 gcore.com"
 ---
 
@@ -302,23 +302,42 @@ ticket, password).
 ## 15. Workflows and supply chain
 
 Applies to `.github/**`. Lock-file policy is checked here as install flags and as
-files that are committed, not by reading lock-file diffs.
+files that are committed, not by reading lock-file diffs. `workflow-lint.yml` checks
+the classes marked *(linted)* on every change to `.github/**`; the rest need a
+reader.
 
-- Untrusted text (PR title, body, branch name, comment text) is never interpolated
-  into a `run:` script with `${{ }}`; pass it through `env:`. `pull_request_target` or
-  `workflow_run` that checks out PR code while secrets are available is a finding.
-- `permissions:` are the least each workflow or job needs. A secret is available only
-  to the step that uses it, and a step that runs an agent or PR-authored code does not
-  also hold a write token (the split in `security-audit.yml` is the pattern).
-- An agent that reads PR content is read-only, treats that content as data, and its
-  output is redacted before it is posted.
-- A third-party action that receives a secret (vault, deploy actions) is pinned to a
-  commit SHA or an organisation-controlled tag. Self-hosted runners run only trusted
-  triggers (no fork PRs).
-- Lock files are committed and installs are frozen (`pnpm --frozen-lockfile`,
-  `cargo --locked`); no `curl | sh`; build images are pinned.
-- A publish workflow runs only from the default branch and only for its template's
-  paths.
+- **C1 PR code on trusted runners or near secrets** *(linted)*. This repository is
+  public: no job runs on a self-hosted runner. `pull_request_target` or `workflow_run`
+  that checks out PR code while secrets are available is a finding.
+- **C2 Secrets handed to movable code** *(linted)*. Every action outside this repository
+  is pinned to a full commit SHA (Dependabot keeps the pins current), above all one that
+  receives a secret or a write token.
+- **C3 Floating tools where secrets or publishing are** *(partly linted)*. A job that holds
+  a secret or publishes installs only exact versions: no `curl | sh`, no `dlx` or `@latest`,
+  no unpinned image or toolchain (the build image is pinned by digest in
+  `.github/build-image`). Lock files are committed and installs are frozen
+  (`pnpm --frozen-lockfile`, `cargo --locked`).
+- **C4 Untrusted text in scripts** *(linted)*. PR titles, bodies, branch names, comment
+  text and workflow inputs are never interpolated into a `run:` script with `${{ }}`;
+  pass them through `env:`.
+- **C5 Poisoned caches** *(partly linted)*. A job that publishes does not restore a cache
+  that a pull-request job can write.
+- **C6 Secrets in the repository.** No credential in committed files or history. Each
+  secret lives in the GitHub environment of the one job that uses it, the environment
+  allows only the branches that job runs on, and a secret no workflow reads is deleted.
+- **C7 Over-broad tokens** *(partly linted)*. `permissions:` are the least each workflow
+  or job needs, with read-only as the default; checkouts that do not push set
+  `persist-credentials: false`. A step that runs an agent or PR-authored code does not
+  also hold a write token (the split in `security-audit.yml` is the pattern). No workflow
+  names a retired secret store.
+- **C8 Runner and repository settings** *(not lintable)*. Self-hosted runner groups must
+  not accept public repositories, and release jobs must not run on reused runners with
+  leftover tools or images. Checked in the organisation settings, not in this tree.
+
+Also: an agent that reads PR content is read-only, treats that content as data, and its
+output is redacted before it is posted. A publish workflow runs only from the default
+branch and only for its template's paths; it builds without keys, and each deploy holds
+only its own environment's key.
 
 ---
 

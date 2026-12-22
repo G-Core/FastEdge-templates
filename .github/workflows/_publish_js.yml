@@ -41,6 +41,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install dependencies
         uses: ./.github/setup-node
@@ -49,7 +51,10 @@ jobs:
 
       - name: Build ${{ inputs.template }}
         working-directory: ${{ inputs.working_directory }}
-        run: ${{ inputs.build_command }}
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        # Word-split on purpose: the command is a plain "pnpm -C <app> build" from the callers.
+        run: $BUILD_COMMAND
 
       # Copied to a fixed name, so the deploy jobs need not know the build layout.
       - name: Stage ${{ inputs.template }} wasm
@@ -69,7 +74,7 @@ jobs:
   deploy_preprod:
     needs: build
     uses: ./.github/workflows/_deploy.yml
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
     with:
       environment: preprod
       template: ${{ inputs.template }}
@@ -79,7 +84,7 @@ jobs:
     needs: deploy_preprod
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/_deploy.yml
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
     with:
       environment: prod
       template: ${{ inputs.template }}

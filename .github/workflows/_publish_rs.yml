@@ -42,6 +42,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Build ${{ inputs.template }}
         uses: ./.github/build-rust
@@ -68,7 +70,7 @@ jobs:
   deploy_preprod:
     needs: build
     uses: ./.github/workflows/_deploy.yml
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
     with:
       environment: preprod
       template: ${{ inputs.template }}
@@ -78,7 +80,7 @@ jobs:
     needs: deploy_preprod
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/_deploy.yml
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
     with:
       environment: prod
       template: ${{ inputs.template }}
