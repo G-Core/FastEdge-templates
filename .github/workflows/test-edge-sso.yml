@@ -67,7 +67,7 @@ jobs:
             -v "$WORKSPACE:/usr/src/myapp" \
             -w "/usr/src/myapp/edge-sso/cdn-filter" \
             "$(cat "$WORKSPACE/.github/build-image")" \
-            cargo test --target x86_64-unknown-linux-gnu
+            cargo test --locked --target x86_64-unknown-linux-gnu
 
       # cdn-filter in front of auth-app as one CDN resource, per SSO_VARIANT (needs both wasm
       # builds above)

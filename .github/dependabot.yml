@@ -1,4 +1,4 @@
-# Keeps the commit-SHA pins of GitHub Actions and the npm dependencies current.
+# Keeps the commit-SHA pins of GitHub Actions and the npm and cargo dependencies current.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -35,6 +35,27 @@ updates:
           - minor
           - patch
       npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: cargo
+    directories:
+      - /edge-sso/cdn-filter
+      - /edge-totp/otp-filter
+      - /graphql-protection
+      - /harden-cookies
+      - /html2md
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      cargo-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+      cargo-security:
         applies-to: security-updates
         patterns:
           - "*"

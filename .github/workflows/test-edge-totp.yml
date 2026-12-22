@@ -62,7 +62,7 @@ jobs:
             -v "$WORKSPACE:/usr/src/myapp" \
             -w "/usr/src/myapp/edge-totp/otp-filter" \
             "$(cat "$WORKSPACE/.github/build-image")" \
-            cargo test --target x86_64-unknown-linux-gnu
+            cargo test --locked --target x86_64-unknown-linux-gnu
 
       # otp-filter in front of otp-app as one CDN resource (needs both wasm builds above)
       - name: Full-flow tests

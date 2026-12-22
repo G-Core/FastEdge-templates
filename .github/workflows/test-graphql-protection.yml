@@ -52,4 +52,4 @@ jobs:
             -v "$WORKSPACE:/usr/src/myapp" \
             -w "/usr/src/myapp/graphql-protection" \
             "$(cat "$WORKSPACE/.github/build-image")" \
-            cargo test --target x86_64-unknown-linux-gnu
+            cargo test --locked --target x86_64-unknown-linux-gnu
