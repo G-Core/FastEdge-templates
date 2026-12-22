@@ -8,7 +8,7 @@ catalog:
   "@gcoredev/fastedge-sdk-js": ^2.8.0
   "@gcoredev/fastedge-test": ^0.4.4
   "@peculiar/x509": ^1.14.3
-  "@types/node": ^24.6.0
+  "@types/node": ^26.6.12
   "@xmldom/xmldom": ^0.8.15
   hono: ^4.13.17
   jose: ^6.2.2
