@@ -95,7 +95,7 @@ jobs:
 
       - name: Install Claude CLI
         continue-on-error: true
-        run: npm install -g @anthropic-ai/claude-code@2.1.71
+        run: npm install -g @anthropic-ai/claude-code@2.1.71 # zizmor: ignore[adhoc-packages] exact version; a global CLI has no lockfile
 
       # Agent step: holds ANTHROPIC_API_KEY, deliberately NOT GH_TOKEN, so the
       # agent process cannot read a repo token from its own environment. Writes

@@ -22,6 +22,7 @@ permissions:
 jobs:
   auth-app:
     uses: ./.github/workflows/_publish_js.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
     with:
       template: sso-auth
       working_directory: edge-sso
@@ -31,6 +32,7 @@ jobs:
 
   cdn-filter:
     uses: ./.github/workflows/_publish_rs.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
     with:
       template: sso-filter
       rust_package: sso-guard

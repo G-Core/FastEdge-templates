@@ -1,9 +1,9 @@
 name: Publish JS template
 
 # Reusable workflow: build one TypeScript app to wasm via fastedge-build and
-# publish it as a portal template. No Harbor/compiler image needed — the build
-# toolchain comes from npm. Callers pass the workspace root, the per-app build
-# command, and the resulting wasm path.
+# publish it as a portal template (deployed by _deploy.yml). No compiler image
+# needed: the build toolchain comes from npm. Callers pass the workspace root,
+# the per-app build command, and the resulting wasm path.
 
 on:
   workflow_call:
@@ -33,15 +33,16 @@ permissions:
   contents: read
 
 jobs:
-  build_and_publish:
-    name: Build and publish ${{ inputs.template }}
+  # No environment: the build never holds an API key.
+  build:
+    name: Build ${{ inputs.template }}
     runs-on: ubuntu-latest
-    # Holds the preprod and prod API keys and allows main only, so only a run from main can deploy.
-    environment: main-only
 
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install dependencies
         uses: ./.github/setup-node
@@ -50,55 +51,41 @@ jobs:
 
       - name: Build ${{ inputs.template }}
         working-directory: ${{ inputs.working_directory }}
-        run: ${{ inputs.build_command }}
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        # Word-split on purpose: the command is a plain "pnpm -C <app> build" from the callers.
+        run: $BUILD_COMMAND
 
-      - name: Read ${{ inputs.template }} registry
-        id: registry
-        uses: ./.github/read-template-registry
+      # Copied to a fixed name, so the deploy jobs need not know the build layout.
+      - name: Stage ${{ inputs.template }} wasm
+        env:
+          WASM: ${{ inputs.output_path }}
+        run: cp "$WASM" "$RUNNER_TEMP/template.wasm"
+
+      - name: Upload ${{ inputs.template }} wasm
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          template_dir: ${{ inputs.registry_dir }}
+          name: wasm-${{ inputs.template }}
+          path: ${{ runner.temp }}/template.wasm
+          retention-days: 1
+          if-no-files-found: error
 
-      - name: Deploy ${{ inputs.template }} to preprod
-        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
-        with:
-          api_key: ${{ secrets.PREPROD_API_KEY }}
-          api_url: ${{ secrets.PREPROD_API_URL }}
-          wasm_file: ${{ inputs.output_path }}
-          template_name: ${{ steps.registry.outputs.preprod_name }}
-          template_id: ${{ steps.registry.outputs.preprod_template_id }}
-          short_descr: ${{ steps.registry.outputs.preprod_descr }}
-          long_descr: ${{ steps.registry.outputs.instructions }}
-          params: ${{ steps.registry.outputs.preprod_params }}
+  # Prod deploys only on a push to main (a manual run deploys preprod only), after preprod succeeds.
+  deploy_preprod:
+    needs: build
+    uses: ./.github/workflows/_deploy.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
+    with:
+      environment: preprod
+      template: ${{ inputs.template }}
+      registry_dir: ${{ inputs.registry_dir }}
 
-      - name: Deploy ${{ inputs.template }} to prod
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
-        with:
-          api_key: ${{ secrets.PROD_API_KEY }}
-          api_url: ${{ secrets.PROD_API_URL }}
-          wasm_file: ${{ inputs.output_path }}
-          template_name: ${{ steps.registry.outputs.name }}
-          template_id: ${{ steps.registry.outputs.template_id }}
-          short_descr: ${{ steps.registry.outputs.descr }}
-          long_descr: ${{ steps.registry.outputs.instructions }}
-          params: ${{ steps.registry.outputs.params }}
-
-      # Disabled for now — this is the first attempt anywhere in the ecosystem at wiring
-      # ONBOARDING_CHECKLIST.md's Stage 5 automation (no SDK repo sends this dispatch yet
-      # either). Revisit in a future session before enabling; until then the plugin pipeline
-      # only picks up fastedge-templates changes via manual workflow_dispatch.
-      # - name: Notify fastedge-plugin of doc changes
-      #   if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-      #   run: |
-      #     curl -sf -X POST \
-      #       -H "Accept: application/vnd.github+json" \
-      #       -H "Authorization: Bearer ${{ secrets.FASTEDGE_PLUGIN_DISPATCH_TOKEN }}" \
-      #       https://api.github.com/repos/G-Core/fastedge-plugin/dispatches \
-      #       -d '{
-      #         "event_type": "fastedge-ref-update",
-      #         "client_payload": {
-      #           "source_repo_id": "fastedge-templates",
-      #           "ref": "${{ github.ref_name }}",
-      #           "commit": "${{ github.sha }}"
-      #         }
-      #       }'
+  deploy_prod:
+    needs: deploy_preprod
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/_deploy.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
+    with:
+      environment: prod
+      template: ${{ inputs.template }}
+      registry_dir: ${{ inputs.registry_dir }}

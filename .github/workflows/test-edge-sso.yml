@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and install dependencies
         uses: ./.github/setup-node
@@ -65,7 +67,7 @@ jobs:
             -v "$WORKSPACE:/usr/src/myapp" \
             -w "/usr/src/myapp/edge-sso/cdn-filter" \
             "$(cat "$WORKSPACE/.github/build-image")" \
-            cargo test --target x86_64-unknown-linux-gnu
+            cargo test --locked --target x86_64-unknown-linux-gnu
 
       # cdn-filter in front of auth-app as one CDN resource, per SSO_VARIANT (needs both wasm
       # builds above)

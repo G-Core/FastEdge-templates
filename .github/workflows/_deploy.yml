@@ -1,0 +1,81 @@
+name: Deploy template
+
+# Reusable workflow: deploy one built wasm (an artifact of the calling run) as a portal
+# template to preprod or prod. Each runs in its own environment, which holds only that
+# portal's API_KEY and API_URL and allows main only, so no job holds both keys and the
+# build never holds either. A called workflow sees environment secrets only when every
+# caller up the chain passes `secrets: inherit`.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: preprod or prod
+        required: true
+        type: string
+      template:
+        description: Template name (job label, artifact name)
+        required: true
+        type: string
+      registry_dir:
+        description: Dir holding registry.json / instructions.md
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.template }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download ${{ inputs.template }} wasm
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: wasm-${{ inputs.template }}
+          path: wasm-artifact
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.22.1
+
+      - name: Read ${{ inputs.template }} registry
+        id: registry
+        uses: ./.github/read-template-registry
+        with:
+          template_dir: ${{ inputs.registry_dir }}
+
+      - name: Deploy ${{ inputs.template }} to preprod
+        if: inputs.environment == 'preprod'
+        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
+        with:
+          api_key: ${{ secrets.API_KEY }}
+          api_url: ${{ secrets.API_URL }}
+          wasm_file: wasm-artifact/template.wasm
+          template_name: ${{ steps.registry.outputs.preprod_name }}
+          template_id: ${{ steps.registry.outputs.preprod_template_id }}
+          short_descr: ${{ steps.registry.outputs.preprod_descr }}
+          long_descr: ${{ steps.registry.outputs.instructions }}
+          params: ${{ steps.registry.outputs.preprod_params }}
+
+      - name: Deploy ${{ inputs.template }} to prod
+        if: inputs.environment == 'prod'
+        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
+        with:
+          api_key: ${{ secrets.API_KEY }}
+          api_url: ${{ secrets.API_URL }}
+          wasm_file: wasm-artifact/template.wasm
+          template_name: ${{ steps.registry.outputs.name }}
+          template_id: ${{ steps.registry.outputs.template_id }}
+          short_descr: ${{ steps.registry.outputs.descr }}
+          long_descr: ${{ steps.registry.outputs.instructions }}
+          params: ${{ steps.registry.outputs.params }}
