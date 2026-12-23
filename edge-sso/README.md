@@ -8,7 +8,10 @@ Attach the CDN filter to **on request headers** and **on response headers**. The
 second marks protected responses `private, no-store`. Without it the CDN can
 cache one user's page and serve it to another.
 
-In the `header` and `cookie` variants, turn CDN caching **off** for the protected paths, and purge the cache, if either:
+**Upgrading an existing resource: purge the CDN cache for the protected paths.** Pages
+cached before the upgrade are still served, because a cache hit skips the response stage.
+
+In the `header` and `cookie` variants, also turn CDN caching **off** for the protected paths if either:
 
 - your CDN rule forces a cache time: it ignores `no-store`;
 - the CDN origin is a FastEdge app: we saw the response stage not run there.

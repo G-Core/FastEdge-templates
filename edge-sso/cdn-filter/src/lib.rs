@@ -79,6 +79,19 @@ impl Context for SsoGuard {}
 
 const DEFAULT_AUTH_PREFIX: &str = "/auth";
 const DEFAULT_COOKIE: &str = "__Host-sso_session";
+// Cookies the origin never gets, in any variant: the auth-app's pending-login
+// cookies (Path=/, and the OAuth ones carry the PKCE verifier), and the previous
+// default session cookie, which browsers keep after an upgrade while its token is
+// still valid.
+const NEVER_FORWARD: [&str; 7] = [
+    "__Host-gg_oauth_state",
+    "__Host-ms_oauth_state",
+    "__Host-gh_oauth_state",
+    "__Host-fb_oauth_state",
+    "__Host-saml_req",
+    "saml_relay",
+    "sso_session",
+];
 // Forward clock-skew tolerance for the iat check. A token we sign should never
 // carry an issued-at in the future; allow a small skew between the auth-app and
 // the edge before treating a future iat as a fault and failing closed.
@@ -184,18 +197,13 @@ impl HttpContext for SsoGuard {
         );
 
         // gate-only and header variants: strip the session cookie so origins
-        // never see the raw JWT.
-        if variant.strip_session_cookie() {
-            let stripped = cookie_header
-                .split(';')
-                .map(str::trim)
-                .filter(|p| !p.starts_with(&format!("{cookie_name}=")))
-                .collect::<Vec<_>>()
-                .join("; ");
-            if stripped.is_empty() {
+        // never see the raw JWT. Every variant: strip NEVER_FORWARD.
+        let strip = variant.strip_session_cookie();
+        if let Some(kept) = origin_cookies(&cookie_header, &cookie_name, strip) {
+            if kept.is_empty() {
                 self.set_http_request_header("cookie", None);
             } else {
-                self.set_http_request_header("cookie", Some(&stripped));
+                self.set_http_request_header("cookie", Some(&kept));
             }
         }
 
@@ -345,6 +353,25 @@ fn has_suspicious_sequence(path: &str) -> bool {
         || path.contains("..")
         || path.contains("//")
         || path.contains('\\')
+}
+
+/// The Cookie header the origin should get, or None when nothing has to change.
+/// The configured session cookie is kept unless `strip_session`, even when it is
+/// named like a NEVER_FORWARD entry.
+fn origin_cookies(header: &str, session: &str, strip_session: bool) -> Option<String> {
+    let dropped = |pair: &str| {
+        let name = pair.split('=').next().unwrap_or_default();
+        if name == session {
+            strip_session
+        } else {
+            NEVER_FORWARD.contains(&name)
+        }
+    };
+    let pairs: Vec<&str> = header.split(';').map(str::trim).collect();
+    if !pairs.iter().any(|p| dropped(p)) {
+        return None;
+    }
+    Some(pairs.into_iter().filter(|p| !dropped(p)).collect::<Vec<_>>().join("; "))
 }
 
 fn extract_cookie(header: &str, name: &str) -> Option<String> {
@@ -659,5 +686,25 @@ mod cookie_duplicate_tests {
         // A sibling subdomain can add a second one; which comes first is its choice.
         assert_eq!(extract_cookie("__Host-sso_session=planted; __Host-sso_session=real", "__Host-sso_session"), None);
         assert_eq!(extract_cookie("a=1; __Host-sso_session=real", "__Host-sso_session").as_deref(), Some("real"));
+    }
+}
+
+#[cfg(test)]
+mod origin_cookie_tests {
+    use super::origin_cookies;
+
+    #[test]
+    fn pending_login_and_legacy_cookies_never_reach_the_origin() {
+        let h = "a=1; __Host-gg_oauth_state=s; __Host-saml_req=r; sso_session=old; __Host-sso_session=t";
+        assert_eq!(origin_cookies(h, "__Host-sso_session", true).as_deref(), Some("a=1"));
+        assert_eq!(
+            origin_cookies(h, "__Host-sso_session", false).as_deref(),
+            Some("a=1; __Host-sso_session=t")
+        );
+    }
+
+    #[test]
+    fn a_configured_cookie_with_the_old_name_is_still_forwarded() {
+        assert_eq!(origin_cookies("sso_session=t", "sso_session", false), None);
     }
 }

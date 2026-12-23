@@ -36,6 +36,9 @@ const DEFAULT_AUTH_PREFIX: &str = "/auth/totp";
 const EXPECTED_ALG: &str = "HS256";
 // Cookie otp-app uses for a pending self-service enrolment (holds the seed).
 const ENROLL_COOKIE: &str = "totp_enroll";
+// The previous default session cookie: browsers keep it after an upgrade while its
+// token is still valid, so the origin must not get it either.
+const LEGACY_COOKIE: &str = "mfa_session";
 // An HS256 key shorter than this can be brute-forced offline from one token.
 const MIN_KEY_BYTES: usize = 32;
 // The .env.example placeholder starts with this; it is public, so a key that still
@@ -139,7 +142,7 @@ impl OtpGuard {
     /// Remove the session cookie and the pending-enrolment cookie from the request.
     fn strip_gate_cookies(&mut self, cookie_name: &str) {
         let Some(header) = self.get_http_request_header("cookie") else { return };
-        match strip_cookies(&header, &[cookie_name, ENROLL_COOKIE]) {
+        match strip_cookies(&header, &[cookie_name, ENROLL_COOKIE, LEGACY_COOKIE]) {
             Some(stripped) => self.set_http_request_header("cookie", Some(&stripped)),
             None => self.set_http_request_header("cookie", None),
         }
