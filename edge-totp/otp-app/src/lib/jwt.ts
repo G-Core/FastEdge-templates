@@ -87,7 +87,7 @@ export async function ticketFingerprint(token: string): Promise<string> {
   return hex.slice(0, 32);
 }
 
-// --- mfa_session (HS256, edge-internal: HTTP app ↔ Rust filter) ---
+// --- __Host-mfa_session (HS256, edge-internal: HTTP app ↔ Rust filter) ---
 
 export async function signMfaSession(
   sub: string,
@@ -105,7 +105,7 @@ export async function signMfaSession(
   return builder.sign(encodeUtf8(secret));
 }
 
-// mfa_session is verified in production by the Rust filter (otp-filter), not
+// __Host-mfa_session is verified in production by the Rust filter (otp-filter), not
 // here — the app only signs it. No TS verifier is kept to avoid a second,
 // untested verification path drifting from the filter's.
 

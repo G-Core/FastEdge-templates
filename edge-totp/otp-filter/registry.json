@@ -2,13 +2,13 @@
   "name": "TOTP - MFA Enforcement Filter",
   "api_type": "proxy-wasm",
   "template_id": 189,
-  "description": "Edge TOTP MFA enforcement filter. Verifies the mfa_session cookie (HS256) on every CDN request and redirects or denies unauthenticated users. Pairs with totp-app which issues the session after a successful OTP challenge.",
+  "description": "Edge TOTP MFA enforcement filter. Verifies the __Host-mfa_session cookie (HS256) on every CDN request and redirects or denies unauthenticated users. Pairs with totp-app which issues the session after a successful OTP challenge.",
   "params": [
     {
       "name": "MFA_SESSION_KEY",
       "data_type": "secret",
       "mandatory": true,
-      "descr": "HS256 key used to verify the mfa_session JWT signed by totp-app. Must be set on both totp-app (signs) and totp-filter (verifies) with the same value. At least 32 bytes: a shorter key makes the filter refuse every session.",
+      "descr": "HS256 key used to verify the __Host-mfa_session JWT signed by totp-app. Must be set on both totp-app (signs) and totp-filter (verifies) with the same value. At least 32 bytes: a shorter key makes the filter refuse every session.",
       "metadata": "{}"
     },
     {
@@ -29,8 +29,8 @@
       "name": "MFA_SESSION_COOKIE",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Cookie name to read the mfa_session token from. Must match totp-app. Default: mfa_session.",
-      "metadata": "{\"default_value\":\"mfa_session\"}"
+      "descr": "Cookie name to read the __Host-mfa_session token from. Must match totp-app. Default: __Host-mfa_session.",
+      "metadata": "{\"default_value\":\"__Host-mfa_session\"}"
     },
     {
       "name": "AUTH_PREFIX",

@@ -13,13 +13,14 @@ import {
 } from "../../session/token.js";
 import { resolveRuntimeConfig, requireAudience } from "../config.js";
 import { validateRedirect } from "../util/redirect.js";
+import { singleCookie } from "../util/cookie.js";
 
 const RELAY_COOKIE = "saml_relay";
 // Holds the AuthnRequest ID of the login this browser started. The `__Host-`
 // prefix (host-only, Path=/) stops a sibling subdomain from planting it.
 const REQUEST_COOKIE = "__Host-saml_req";
 const REQUEST_COOKIE_ATTRS = "HttpOnly; Secure; SameSite=None; Path=/";
-const SESSION_COOKIE = "sso_session";
+const SESSION_COOKIE = "__Host-sso_session";
 
 export async function handleSamlLogin(c: Context): Promise<Response> {
   try {
@@ -92,10 +93,7 @@ export async function handleSamlCallback(
     // browser started that login. Without this, another site can post its own
     // SAMLResponse here and sign the visitor in as someone else (login CSRF).
     const cookieHeader = c.req.header("cookie") ?? "";
-    const bound = [
-      ...cookieHeader.matchAll(new RegExp(`(?:^|;)\\s*${REQUEST_COOKIE}=([^;]*)`, "g")),
-    ];
-    if (bound.length !== 1 || bound[0][1] !== expectedRequestId) {
+    if (singleCookie(cookieHeader, REQUEST_COOKIE) !== expectedRequestId) {
       throw new Error("Login was not started by this browser (request cookie missing or mismatched)");
     }
 
@@ -109,11 +107,9 @@ export async function handleSamlCallback(
     // using it. RelayState is no longer a redirect source — it carries the
     // signed request binding above.
     let redirectUrl = "/";
-    const relayCookieMatch = cookieHeader.match(
-      new RegExp(`(?:^|;\\s*)${RELAY_COOKIE}=([^;]+)`),
-    );
-    if (relayCookieMatch) {
-      const verified = await verifyRelayCookie(relayCookieMatch[1], config.sessionSecret);
+    const relayCookie = singleCookie(cookieHeader, RELAY_COOKIE);
+    if (relayCookie) {
+      const verified = await verifyRelayCookie(relayCookie, config.sessionSecret);
       if (verified) redirectUrl = validateRedirect(verified, allowedOrigins);
     }
 

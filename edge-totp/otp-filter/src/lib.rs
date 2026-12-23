@@ -31,7 +31,7 @@ struct OtpGuard;
 
 impl Context for OtpGuard {}
 
-const DEFAULT_COOKIE: &str = "mfa_session";
+const DEFAULT_COOKIE: &str = "__Host-mfa_session";
 const DEFAULT_AUTH_PREFIX: &str = "/auth/totp";
 const EXPECTED_ALG: &str = "HS256";
 // Cookie otp-app uses for a pending self-service enrolment (holds the seed).
@@ -123,6 +123,16 @@ impl HttpContext for OtpGuard {
 
         Action::Continue
     }
+
+    // Runs when the origin answers, before the CDN stores the response. A cache
+    // hit skips this hook and serves what was stored, so a response behind the
+    // gate must not be stored at all: it may belong to one signed-in user.
+    fn on_http_response_headers(&mut self, _: usize, _: bool) -> Action {
+        self.set_http_response_header("cache-control", Some("private, no-store"));
+        // nginx ranks this above Cache-Control.
+        self.set_http_response_header("x-accel-expires", None);
+        Action::Continue
+    }
 }
 
 impl OtpGuard {
@@ -200,13 +210,15 @@ fn has_suspicious_sequence(path: &str) -> bool {
 
 fn extract_cookie(header: &str, name: &str) -> Option<String> {
     let needle = format!("{name}=");
-    for pair in header.split(';') {
-        let trimmed = pair.trim();
-        if trimmed.starts_with(needle.as_str()) {
-            return Some(trimmed[needle.len()..].to_string());
-        }
+    let mut values = header
+        .split(';')
+        .filter_map(|pair| pair.trim().strip_prefix(needle.as_str()));
+    // Exactly one: a sibling subdomain can add a second cookie of this name and
+    // choose which arrives first, so neither is trusted.
+    match (values.next(), values.next()) {
+        (Some(value), None) => Some(value.to_string()),
+        _ => None,
     }
-    None
 }
 
 /// Remove every cookie whose name is in `names`. Returns the remaining header,
@@ -449,20 +461,20 @@ mod tests {
 
     #[test]
     fn strip_removes_session_and_enroll_cookies_only() {
-        let h = "theme=dark; mfa_session=abc; totp_enroll=xyz; sid=1";
-        assert_eq!(strip_cookies(h, &["mfa_session", "totp_enroll"]).as_deref(), Some("theme=dark; sid=1"));
+        let h = "theme=dark; __Host-mfa_session=abc; totp_enroll=xyz; sid=1";
+        assert_eq!(strip_cookies(h, &["__Host-mfa_session", "totp_enroll"]).as_deref(), Some("theme=dark; sid=1"));
     }
 
     #[test]
     fn strip_removes_every_copy_and_reports_empty() {
-        let h = "mfa_session=a; mfa_session=b; totp_enroll=c";
-        assert_eq!(strip_cookies(h, &["mfa_session", "totp_enroll"]), None);
+        let h = "__Host-mfa_session=a; __Host-mfa_session=b; totp_enroll=c";
+        assert_eq!(strip_cookies(h, &["__Host-mfa_session", "totp_enroll"]), None);
     }
 
     #[test]
     fn strip_does_not_touch_look_alike_names() {
         let h = "mfa_session_old=1; xtotp_enroll=2; totp_enroll_x=3";
-        assert_eq!(strip_cookies(h, &["mfa_session", "totp_enroll"]).as_deref(), Some(h));
+        assert_eq!(strip_cookies(h, &["__Host-mfa_session", "totp_enroll"]).as_deref(), Some(h));
     }
 
     #[test]
@@ -486,5 +498,17 @@ mod tests {
         assert!(!is_app_route("/health", "/auth/totp"));
         assert!(!is_app_route("/auth/totp", "/auth/totp"));
         assert!(!is_app_route("/auth/totpx", "/auth/totp"));
+    }
+}
+
+#[cfg(test)]
+mod cookie_duplicate_tests {
+    use super::extract_cookie;
+
+    #[test]
+    fn a_cookie_sent_twice_is_refused() {
+        // A sibling subdomain can add a second one; which comes first is its choice.
+        assert_eq!(extract_cookie("__Host-mfa_session=planted; __Host-mfa_session=real", "__Host-mfa_session"), None);
+        assert_eq!(extract_cookie("a=1; __Host-mfa_session=real", "__Host-mfa_session").as_deref(), Some("real"));
     }
 }

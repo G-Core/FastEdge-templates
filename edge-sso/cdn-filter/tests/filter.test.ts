@@ -289,7 +289,7 @@ for (const [label, secret] of [
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
-                requestHeaders: { cookie: `sso_session=${jwtWithClaims}` },
+                requestHeaders: { cookie: `__Host-sso_session=${jwtWithClaims}` },
               });
               if (r.hookResults.onRequestHeaders.returnCode !== 0) {
                 throw new Error(
@@ -316,7 +316,7 @@ for (const [label, secret] of [
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
-                requestHeaders: { cookie: `sso_session=${jwtSubOnly}` },
+                requestHeaders: { cookie: `__Host-sso_session=${jwtSubOnly}` },
               });
               if (r.hookResults.onRequestHeaders.returnCode !== 0) {
                 throw new Error(
@@ -341,7 +341,7 @@ for (const [label, secret] of [
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
-                requestHeaders: { cookie: `sso_session=${jwtCrlfName}` },
+                requestHeaders: { cookie: `__Host-sso_session=${jwtCrlfName}` },
               });
               if (r.hookResults.onRequestHeaders.returnCode !== 0) {
                 throw new Error(
@@ -403,7 +403,7 @@ for (const [label, secret] of [
               const r = await runFlow(runner, {
                 url: "built-in",
                 requestHeaders: {
-                  cookie: `sso_session=${jwtSubOnly}`,
+                  cookie: `__Host-sso_session=${jwtSubOnly}`,
                   "x-sso-user": "admin@corp.com",
                   "x-sso-email": "attacker@evil.com",
                   "x-sso-role": "admin",

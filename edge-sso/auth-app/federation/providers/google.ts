@@ -13,13 +13,15 @@ import { signToken } from "../../session/token.js";
 import { resolveRuntimeConfig, requireAudience } from "../config.js";
 import { validateRedirect } from "../util/redirect.js";
 import { requireEnv, requireSecret } from "../../util/env";
+import { singleCookie } from "../util/cookie.js";
 
-const STATE_COOKIE = "gg_oauth_state";
+// `__Host-` (host-only, Path=/): a sibling subdomain cannot plant it.
+const STATE_COOKIE = "__Host-gg_oauth_state";
 // Short TTL: the OAuth round-trip completes in seconds. Keep the residual window
 // small. Bump back up (e.g. 300) if slow interactive logins start hitting
 // "expired state cookie".
 const STATE_TTL_SECONDS = 180;
-const SESSION_COOKIE = "sso_session";
+const SESSION_COOKIE = "__Host-sso_session";
 const SESSION_TTL_SECONDS = 86400;
 
 const AUTHORIZE_URL_DEFAULT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -73,7 +75,7 @@ export async function handleGoogleLogin(c: Context): Promise<Response> {
 
     c.header(
       "Set-Cookie",
-      `${STATE_COOKIE}=${signedState}; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=${STATE_TTL_SECONDS}`,
+      `${STATE_COOKIE}=${signedState}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${STATE_TTL_SECONDS}`,
     );
 
     const { authorizeUrl } = googleEndpoints();
@@ -113,10 +115,10 @@ export async function handleGoogleCallback(
     if (!stateParam) return errorRedirect(c, "callback: missing state parameter");
 
     const cookieHeader = c.req.header("cookie") ?? "";
-    const match = cookieHeader.match(/(?:^|;\s*)gg_oauth_state=([^;]+)/);
-    if (!match) return errorRedirect(c, "callback: missing state cookie");
+    const stateCookie = singleCookie(cookieHeader, STATE_COOKIE);
+    if (!stateCookie) return errorRedirect(c, "callback: missing state cookie");
 
-    const verified = await verifyOAuthState(match[1], sessionSecret);
+    const verified = await verifyOAuthState(stateCookie, sessionSecret);
     if (!verified) {
       return errorRedirect(c, "callback: invalid or expired state cookie");
     }
@@ -214,7 +216,7 @@ export async function handleGoogleCallback(
     // Clear the state cookie, then set the session cookie.
     c.header(
       "Set-Cookie",
-      `${STATE_COOKIE}=; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
+      `${STATE_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
     );
     c.header(
       "Set-Cookie",

@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { getCookie } from "hono/cookie";
 import { getEnv } from "fastedge::env";
 import { Cache } from "fastedge::cache";
 import { loadConfig, loadSecrets } from "./config.js";
@@ -18,7 +17,7 @@ import {
 import { findMatchingStep, generateSecret, otpauthUri } from "./lib/totp.js";
 import { timingSafeEqual } from "./lib/safeEqual.js";
 import { otpauthToSvg } from "./lib/qr.js";
-import { appendCookie } from "./lib/cookies.js";
+import { appendCookie, singleCookie } from "./lib/cookies.js";
 import { readSeed, writeSeed, isEnrolled } from "./seed/kv.js";
 import { validateRedirect } from "./lib/validate.js";
 import { renderChallengePage } from "./challenge.js";
@@ -32,7 +31,7 @@ function unavailable(c: Context, what: string, json = false): Response {
     : c.text("Service unavailable", 503);
 }
 
-// Issue the edge MFA cookies after a successful OTP: the HS256 mfa_session the
+// Issue the edge MFA cookies after a successful OTP: the HS256 __Host-mfa_session the
 // Rust filter checks, plus (Profile B) a one-time ES256 proof for origins that
 // verify via JWKS. Shared by /verify and /activate so the two success paths
 // can't drift. Caller must ensure secrets.mfaSessionKey is set.
@@ -278,7 +277,7 @@ function buildApp(authPrefix: string): Hono {
   });
 
   // --- Self-service enrollment confirm: POST {prefix}/activate ---
-  // Verifies the confirmation code, writes seed to KV, issues mfa_session.
+  // Verifies the confirmation code, writes seed to KV, issues __Host-mfa_session.
   app.post(`${authPrefix}/activate`, async (c) => {
     const cfg = loadConfig();
     const secrets = loadSecrets();
@@ -287,7 +286,7 @@ function buildApp(authPrefix: string): Hono {
       return c.text("Self-service enrollment is disabled.", 403);
     if (!secrets.handoffKey) return unavailable(c, "HANDOFF_KEY");
 
-    const enrollToken = getCookie(c, ENROLL_COOKIE);
+    const enrollToken = singleCookie(c.req.header("cookie") ?? "", ENROLL_COOKIE);
     if (!enrollToken)
       return c.text(
         "Enrollment session missing or expired — please log in again",
@@ -309,7 +308,7 @@ function buildApp(authPrefix: string): Hono {
     // The enroll cookie is stateless, so it outlives the enrollment it was
     // issued for. Re-check here: once a seed exists (written by an earlier
     // /activate or by /enroll) this cookie must never replace it or mint an
-    // mfa_session — replacing an authenticator requires /enroll force:true.
+    // __Host-mfa_session — replacing an authenticator requires /enroll force:true.
     if (isEnrolled(userId, cfg.kvKeyPrefix)) {
       clearEnrollCookie(c, authPrefix);
       return c.json(
@@ -412,14 +411,14 @@ function buildApp(authPrefix: string): Hono {
     // Clear enrollment cookie
     clearEnrollCookie(c, authPrefix);
 
-    // Issue mfa_session + optional Profile B proof (same as /verify)
+    // Issue __Host-mfa_session + optional Profile B proof (same as /verify)
     if (!secrets.mfaSessionKey)
       return unavailable(c, "MFA_SESSION_KEY");
     await setMfaCookies(c, cfg, secrets, userId, "activate");
 
     const target = validateRedirect(next);
     // JSON path: the page's fetch() can't navigate the top window via a 303,
-    // so hand it the destination to navigate to. The mfa_session cookie set
+    // so hand it the destination to navigate to. The __Host-mfa_session cookie set
     // above rides along on this response. Fallback form posts get the 303.
     if (wantsJson) {
       return c.json({ next: target });

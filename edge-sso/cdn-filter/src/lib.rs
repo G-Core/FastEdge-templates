@@ -78,7 +78,7 @@ struct SsoGuard;
 impl Context for SsoGuard {}
 
 const DEFAULT_AUTH_PREFIX: &str = "/auth";
-const DEFAULT_COOKIE: &str = "sso_session";
+const DEFAULT_COOKIE: &str = "__Host-sso_session";
 // Forward clock-skew tolerance for the iat check. A token we sign should never
 // carry an issued-at in the future; allow a small skew between the auth-app and
 // the edge before treating a future iat as a fault and failing closed.
@@ -236,6 +236,20 @@ impl HttpContext for SsoGuard {
 
         Action::Continue
     }
+
+    // Runs when the origin answers, before the CDN stores the response. A cache
+    // hit skips this hook and serves what was stored, so a per-user response must
+    // not be stored at all. gate-only tells the origin nothing about the user, so
+    // its responses stay cacheable; any other value, or none, does not.
+    fn on_http_response_headers(&mut self, _: usize, _: bool) -> Action {
+        let variant = env::var("SSO_VARIANT").ok();
+        if variant.as_deref().and_then(Variant::parse) != Variant::parse("gate-only") {
+            self.set_http_response_header("cache-control", Some("private, no-store"));
+            // nginx ranks this above Cache-Control.
+            self.set_http_response_header("x-accel-expires", None);
+        }
+        Action::Continue
+    }
 }
 
 impl SsoGuard {
@@ -335,13 +349,15 @@ fn has_suspicious_sequence(path: &str) -> bool {
 
 fn extract_cookie(header: &str, name: &str) -> Option<String> {
     let needle = format!("{name}=");
-    for pair in header.split(';') {
-        let trimmed = pair.trim();
-        if trimmed.starts_with(needle.as_str()) {
-            return Some(trimmed[needle.len()..].to_string());
-        }
+    let mut values = header
+        .split(';')
+        .filter_map(|pair| pair.trim().strip_prefix(needle.as_str()));
+    // Exactly one: a sibling subdomain can add a second cookie of this name and
+    // choose which arrives first, so neither is trusted.
+    match (values.next(), values.next()) {
+        (Some(value), None) => Some(value.to_string()),
+        _ => None,
     }
-    None
 }
 
 struct JwtClaims {
@@ -631,5 +647,17 @@ mod tests {
         assert!(!secret_is_strong(&"k".repeat(31)));
         assert!(secret_is_strong(&"k".repeat(32)));
         assert!(!secret_is_strong("change-me-to-a-long-random-string"));
+    }
+}
+
+#[cfg(test)]
+mod cookie_duplicate_tests {
+    use super::extract_cookie;
+
+    #[test]
+    fn a_cookie_sent_twice_is_refused() {
+        // A sibling subdomain can add a second one; which comes first is its choice.
+        assert_eq!(extract_cookie("__Host-sso_session=planted; __Host-sso_session=real", "__Host-sso_session"), None);
+        assert_eq!(extract_cookie("a=1; __Host-sso_session=real", "__Host-sso_session").as_deref(), Some("real"));
     }
 }

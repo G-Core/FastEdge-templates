@@ -124,7 +124,7 @@ async function main() {
         runnerConfig: { dotenv: { enabled: true, path: tmpDir } },
         tests: [
           {
-            name: "facebook e2e: happy path sets sso_session with facebook user id and redirects to original url",
+            name: "facebook e2e: happy path sets __Host-sso_session with facebook user id and redirects to original url",
             run: async (runner) => {
               const loginRes = await runner.execute({
                 path: "/auth/login/facebook?redirect=/foo",
@@ -157,17 +157,17 @@ async function main() {
               if (!setCookie) {
                 throw new Error("login response missing Set-Cookie");
               }
-              const stateCookieMatch = setCookie.match(/fb_oauth_state=([^;]+)/);
+              const stateCookieMatch = setCookie.match(/__Host-fb_oauth_state=([^;]+)/);
               if (!stateCookieMatch) {
                 throw new Error(
-                  `fb_oauth_state cookie not found in: ${setCookie}`,
+                  `__Host-fb_oauth_state cookie not found in: ${setCookie}`,
                 );
               }
 
               const cbRes = await runner.execute({
                 path: `/auth/callback/facebook?state=${encodeURIComponent(state)}&code=fake-code`,
                 method: "GET",
-                headers: { cookie: `fb_oauth_state=${stateCookieMatch[1]}` },
+                headers: { cookie: `__Host-fb_oauth_state=${stateCookieMatch[1]}` },
               });
               if (cbRes.status !== 302) {
                 throw new Error(
@@ -184,10 +184,10 @@ async function main() {
               if (!cbSetCookie) {
                 throw new Error("callback response missing Set-Cookie");
               }
-              const sessionMatch = cbSetCookie.match(/sso_session=([^;]+)/);
+              const sessionMatch = cbSetCookie.match(/__Host-sso_session=([^;]+)/);
               if (!sessionMatch) {
                 throw new Error(
-                  `sso_session cookie not found in: ${cbSetCookie}`,
+                  `__Host-sso_session cookie not found in: ${cbSetCookie}`,
                 );
               }
               const payloadB64 = sessionMatch[1].split(".")[1];

@@ -50,8 +50,8 @@
       "name": "SESSION_COOKIE",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Name of the cookie carrying the session token. Default: sso_session. Must be identical across both apps — mismatch means the filter never sees the cookie the auth-app sets.",
-      "metadata": "{\"default_value\":\"sso_session\"}"
+      "descr": "Name of the cookie carrying the session token. Default: __Host-sso_session. Must be identical across both apps — mismatch means the filter never sees the cookie the auth-app sets.",
+      "metadata": "{\"default_value\":\"__Host-sso_session\"}"
     },
     {
       "name": "GOOGLE_CLIENT_ID",

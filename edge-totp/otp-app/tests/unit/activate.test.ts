@@ -1,5 +1,5 @@
 // Regression: a stale totp_enroll cookie must not overwrite an existing
-// authenticator or mint an mfa_session. Runs the real handler with
+// authenticator or mint an __Host-mfa_session. Runs the real handler with
 // mocked fastedge:: bindings; the KV REST write is applied to the same map.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
@@ -66,5 +66,5 @@ test("stale enroll cookie cannot replace an existing seed", async () => {
   );
   assert.equal(res.status, 409);
   assert.equal(fe.kv.get("totp:u1"), "VICTIMSEED");
-  assert.ok(!/mfa_session=[^;]/.test(res.headers.get("set-cookie") ?? ""));
+  assert.ok(!/__Host-mfa_session=[^;]/.test(res.headers.get("set-cookie") ?? ""));
 });

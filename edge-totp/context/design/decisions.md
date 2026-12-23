@@ -9,7 +9,7 @@ reasoning behind it — not a change history.
   routing, and a hosted challenge/enrollment UI; the FastEdge JS HTTP-app runtime
   provides all three. A proxy-wasm filter alone (Rust/AS) cannot host the UI.
 - **`otp-filter` — Rust proxy-wasm enforcement filter.** Runs in the CDN proxy in
-  front of the customer's protected origin, verifies the `mfa_session` cookie on
+  front of the customer's protected origin, verifies the `__Host-mfa_session` cookie on
   every request, and is **default-deny / fail-closed**. Enforcement lives in our
   code, not the customer's origin.
 
@@ -43,21 +43,21 @@ the authenticator-app default. See `runtime-constraints.md`.
 
 ## Two enforcement profiles
 
-- **Profile A (default, edge-enforced).** The Rust filter verifies the `mfa_session`
+- **Profile A (default, edge-enforced).** The Rust filter verifies the `__Host-mfa_session`
   cookie and gates protected paths. The origin runs **no MFA crypto** — `HANDOFF_KEY`
   is the only key it holds ("zero origin code").
 - **Profile B (opt-in, origin-verified).** The edge mints a one-time **ES256** proof;
   the origin verifies it via the served **JWKS** endpoint (public key only — it
   cannot forge), then mints its own revocable, longer-lived session.
 
-The trust anchor sets the session model: the edge `mfa_session` is stateless and
+The trust anchor sets the session model: the edge `__Host-mfa_session` is stateless and
 cross-PoP-unrevocable, so it stays short; a durable, revocable session belongs at
 the origin, which has a database. Profile A is the easy-deploy headline; Profile B
 is for customers wanting longer or origin-controlled sessions.
 
 ## Tokens, algorithms, TTLs
 
-- **`mfa_session`** (edge HTTP app → filter): **HS256** over `MFA_SESSION_KEY`,
+- **`__Host-mfa_session`** (edge HTTP app → filter): **HS256** over `MFA_SESSION_KEY`,
   `MFA_SESSION_TTL` = 8h absolute (non-sliding), host-only HttpOnly/Secure/SameSite=Lax
   cookie. Never crosses to the origin. 8h ≈ a workday; kept short because in Profile A
   it is the sole, unrevocable boundary.
@@ -68,7 +68,7 @@ is for customers wanting longer or origin-controlled sessions.
   absolute age (defence-in-depth).
 - All verification pins its algorithm and rejects `none`/alg-switch — HS256 in the
   HTTP app and the Rust filter, ES256 for the proof.
-- `iss`/`aud` are bound on `mfa_session` and the proof. The filter **fail-closes** if
+- `iss`/`aud` are bound on `__Host-mfa_session` and the proof. The filter **fail-closes** if
   `MFA_AUDIENCE` is unset (it cannot otherwise know which tokens are its own); `iss`
   is checked only when set on both sides.
 

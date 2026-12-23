@@ -21,7 +21,7 @@ Implications:
 - **TOTP works**: import the base32-decoded seed as a raw HMAC key, `sign` the
   8-byte big-endian time-step counter, apply RFC 4226 dynamic truncation, mod
   `10^digits`. Default hash SHA-1 (RFC 6238 / authenticator-app default).
-- **The `mfa_session` and handoff ticket** are HS256 — `importKey(raw, HMAC SHA-256)`
+- **The `__Host-mfa_session` and handoff ticket** are HS256 — `importKey(raw, HMAC SHA-256)`
   + `sign`/`verify`. The Profile-B proof is ES256 (`importKey(pkcs8, ECDSA P-256)`).
 - **No `encrypt`** ⇒ a seed cannot be sealed into a browser-visible token. This is
   the root reason the seed travels **server-to-server only** and is fetched at

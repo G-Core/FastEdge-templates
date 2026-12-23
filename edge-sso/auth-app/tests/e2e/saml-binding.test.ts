@@ -67,7 +67,7 @@ async function callback(r: Runner, body: string, cookie?: string) {
 
 async function refused(r: Runner, body: string, cookie?: string) {
   const out = await callback(r, body, cookie);
-  expect(!out.setCookie.includes("sso_session="), "a session was issued");
+  expect(!out.setCookie.includes("__Host-sso_session="), "a session was issued");
   expect(out.location === "/auth/error", `expected /auth/error, got ${out.location}`);
 }
 
@@ -91,7 +91,7 @@ const result = await runTestSuite(
         run: async (r: Runner) => {
           const { body, requestId } = await startLogin(r);
           const out = await callback(r, body, `${COOKIE}=${requestId}`);
-          expect(out.setCookie.includes("sso_session="), `no session, location ${out.location}`);
+          expect(out.setCookie.includes("__Host-sso_session="), `no session, location ${out.location}`);
           expect(out.setCookie.includes(`${COOKIE}=; `), "binding cookie not cleared");
         },
       },

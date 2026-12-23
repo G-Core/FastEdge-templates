@@ -261,7 +261,7 @@ const mainResult = await runTestSuite(
         },
       },
       {
-        name: "GET /auth/login/github sets signed gh_oauth_state cookie",
+        name: "GET /auth/login/github sets signed __Host-gh_oauth_state cookie",
         run: async (runner) => {
           const response = await runner.execute({
             path: "/auth/login/github?redirect=/foo",
@@ -269,16 +269,16 @@ const mainResult = await runTestSuite(
             headers: {},
           });
           const cookie = parseSetCookieAsString(response.headers);
-          if (!cookie || !cookie.includes("gh_oauth_state=")) {
+          if (!cookie || !cookie.includes("__Host-gh_oauth_state=")) {
             throw new Error(
-              `Expected gh_oauth_state cookie, got Set-Cookie: ${cookie}`,
+              `Expected __Host-gh_oauth_state cookie, got Set-Cookie: ${cookie}`,
             );
           }
           if (!cookie.includes("HttpOnly")) {
             throw new Error(`Expected HttpOnly attribute, got: ${cookie}`);
           }
-          if (!cookie.includes("Path=/auth")) {
-            throw new Error(`Expected Path=/auth, got: ${cookie}`);
+          if (!cookie.includes("Path=/;")) {
+            throw new Error(`Expected Path=/;, got: ${cookie}`);
           }
           const maxAgeMatch = cookie.match(/Max-Age=(\d+)/);
           if (!maxAgeMatch) {
@@ -295,7 +295,7 @@ const mainResult = await runTestSuite(
           const response = await runner.execute({
             path: "/auth/callback/github?state=MISMATCH&code=abc",
             method: "GET",
-            headers: { cookie: "gh_oauth_state=bogus.sig" },
+            headers: { cookie: "__Host-gh_oauth_state=bogus.sig" },
           });
           if (response.status !== 302) {
             throw new Error(`Expected 302, got ${response.status}`);
@@ -377,7 +377,7 @@ const mainResult = await runTestSuite(
         },
       },
       {
-        name: "GET /auth/login/google sets signed gg_oauth_state cookie",
+        name: "GET /auth/login/google sets signed __Host-gg_oauth_state cookie",
         run: async (runner) => {
           const response = await runner.execute({
             path: "/auth/login/google?redirect=/foo",
@@ -385,16 +385,16 @@ const mainResult = await runTestSuite(
             headers: {},
           });
           const cookie = parseSetCookieAsString(response.headers);
-          if (!cookie || !cookie.includes("gg_oauth_state=")) {
+          if (!cookie || !cookie.includes("__Host-gg_oauth_state=")) {
             throw new Error(
-              `Expected gg_oauth_state cookie, got Set-Cookie: ${cookie}`,
+              `Expected __Host-gg_oauth_state cookie, got Set-Cookie: ${cookie}`,
             );
           }
           if (!cookie.includes("HttpOnly")) {
             throw new Error(`Expected HttpOnly attribute, got: ${cookie}`);
           }
-          if (!cookie.includes("Path=/auth")) {
-            throw new Error(`Expected Path=/auth, got: ${cookie}`);
+          if (!cookie.includes("Path=/;")) {
+            throw new Error(`Expected Path=/;, got: ${cookie}`);
           }
           const maxAgeMatch = cookie.match(/Max-Age=(\d+)/);
           if (!maxAgeMatch) {
@@ -411,7 +411,7 @@ const mainResult = await runTestSuite(
           const response = await runner.execute({
             path: "/auth/callback/google?state=MISMATCH&code=abc",
             method: "GET",
-            headers: { cookie: "gg_oauth_state=bogus.sig" },
+            headers: { cookie: "__Host-gg_oauth_state=bogus.sig" },
           });
           if (response.status !== 302) {
             throw new Error(`Expected 302, got ${response.status}`);
@@ -789,14 +789,14 @@ const logoutResult = await runTestSuite(
     runnerConfig: { dotenv: { enabled: true } },
     tests: [
       {
-        name: "GET /auth/logout → 302, clears sso_session (Max-Age=0), redirects to /",
+        name: "GET /auth/logout → 302, clears __Host-sso_session (Max-Age=0), redirects to /",
         run: async (runner) => {
           const response = await runner.execute({ path: "/auth/logout", method: "GET", headers: {} });
           if (response.status !== 302) throw new Error(`Expected 302, got ${response.status}`);
           const location = response.headers["location"];
           if (location !== "/") throw new Error(`Expected Location: /, got ${location}`);
           const cookie = parseSetCookieAsString(response.headers);
-          if (!cookie.includes("sso_session=")) throw new Error(`Expected sso_session in Set-Cookie, got: ${cookie}`);
+          if (!cookie.includes("__Host-sso_session=")) throw new Error(`Expected __Host-sso_session in Set-Cookie, got: ${cookie}`);
           if (!cookie.includes("Max-Age=0")) throw new Error(`Expected Max-Age=0 in Set-Cookie, got: ${cookie}`);
         },
       },

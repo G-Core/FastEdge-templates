@@ -60,7 +60,7 @@ once on each side: TS mints, Rust verifies.
 
 ## Token contract
 
-Standard JWT. **Algorithm is per `SSO_VARIANT`:** gate-only / header sign **HS256** with `SESSION_SECRET`; **cookie** signs **ES256** with `SESSION_SIGNING_KEY` (a PKCS#8 EC private key) and publishes the public half via JWKS (see signing strategy below). Default cookie `sso_session` (configurable via `SESSION_COOKIE`).
+Standard JWT. **Algorithm is per `SSO_VARIANT`:** gate-only / header sign **HS256** with `SESSION_SECRET`; **cookie** signs **ES256** with `SESSION_SIGNING_KEY` (a PKCS#8 EC private key) and publishes the public half via JWKS (see signing strategy below). Default cookie `__Host-sso_session` (configurable via `SESSION_COOKIE`).
 
 ```
 header  = { alg: "HS256" | "ES256", typ: "JWT", kid? }
@@ -68,7 +68,7 @@ payload = { sub, iat, exp, aud, iss?, email?, name?, picture?, given_name?, fami
 ```
 
 - `aud` scopes a token to its deployment. It is **required and fail-closed**: the auth-app refuses to sign without `SSO_AUDIENCE`, and the filter rejects any token whose `aud` doesn't match — and refuses all sessions when `SSO_AUDIENCE` is unset. Distinct value per deployment = isolated sessions; the same value on two apps = sessions deliberately shared. `iss` is validated only when configured.
-- Cookie: `sso_session`; `HttpOnly; Secure; SameSite=Lax`. Under single-domain routing **no `Domain=` is needed** — same-origin.
+- Cookie: `__Host-sso_session`; `HttpOnly; Secure; SameSite=Lax`. Under single-domain routing **no `Domain=` is needed** — same-origin.
 - The filter verifies signature + `exp` + `aud` (+ `iss` when set). It is **provider-agnostic** — it never learns which provider authenticated.
 
 ## Signing strategy & roadmap

@@ -48,14 +48,14 @@ seed via that same endpoint, which is the actual attack surface (see
 | `TOTP_DRIFT` | `1` | Allowed ± time-steps for clock skew |
 | `TICKET_TTL` | `90` | Handoff-ticket lifetime (s) — short, single-use. Set by the origin when it signs the ticket; the app independently requires `exp` and caps absolute age. |
 | `PROOF_TTL` | `90` | Profile-B one-time proof lifetime (s); single-use |
-| `MFA_SESSION_TTL` | `28800` | `mfa_session` lifetime (s) — **8h, absolute** (non-sliding) re-MFA interval |
+| `MFA_SESSION_TTL` | `28800` | `__Host-mfa_session` lifetime (s) — **8h, absolute** (non-sliding) re-MFA interval |
 | `ENROLL_TTL` | `600` | `totp_enroll` cookie lifetime (s) — window for the user to scan QR + confirm code. The cookie is scoped to `Path={AUTH_PREFIX}` |
 | `MAX_ATTEMPTS` | `5` | Failed codes before lockout (per Cache window); cleared on success |
 | `ALLOW_SELF_ENROLLMENT` | `true` | Whether unenrolled users may self-enroll on first login via `{AUTH_PREFIX}/activate`. Set `false` for admin-provisioned deployments — `/activate` returns 403 and `/challenge` refuses unenrolled users. See `../security/threat-model.md` R5. |
-| `MFA_SESSION_COOKIE` | `mfa_session` | Edge session cookie the Rust filter checks (Profile A); host-only, no `Domain` |
-| `MFA_PROOF_COOKIE` | `mfa_proof` | Name of the one-time ES256 proof cookie (Profile B) |
-| `MFA_AUDIENCE` | — | `aud` claim embedded in `mfa_session` and the proof. **Required when the filter is deployed** (the filter fail-closes without it). Should be the CDN hostname (e.g. `https://app.example.com`). |
-| `MFA_ISSUER` | — | `iss` claim embedded in `mfa_session` and the proof. Validated only when set on both sides. |
+| `MFA_SESSION_COOKIE` | `__Host-mfa_session` | Edge session cookie the Rust filter checks (Profile A); host-only, no `Domain` |
+| `MFA_PROOF_COOKIE` | `__Host-mfa_proof` | Name of the one-time ES256 proof cookie (Profile B) |
+| `MFA_AUDIENCE` | — | `aud` claim embedded in `__Host-mfa_session` and the proof. **Required when the filter is deployed** (the filter fail-closes without it). Should be the CDN hostname (e.g. `https://app.example.com`). |
+| `MFA_ISSUER` | — | `iss` claim embedded in `__Host-mfa_session` and the proof. Validated only when set on both sides. |
 | `MFA_PROOF_PUBLIC_JWK` | — | Pre-computed public JWK JSON for the Profile-B JWKS endpoint. Generated offline (`exportKey` is unavailable in the runtime, so the public JWK is stored here rather than derived at runtime). |
 | `KV_STORE_ID` | — | KV store numeric ID — used for writes via the Gcore KV REST API. Must point at the same store linked via `TOTP_USER_SEEDS` below. |
 | `KV_KEY_PREFIX` | `totp:` | Prefix prepended to userId for KV keys. Default is `DEFAULT_KEY_PREFIX = "totp:"` (single source of truth in `seed/kv.ts`). Override to share one KV store across multiple apps without key collisions. |
@@ -80,7 +80,7 @@ seed via that same endpoint, which is the actual attack surface (see
 | Secret | Purpose |
 | --- | --- |
 | `HANDOFF_KEY` | HS256 key for the origin→edge handoff ticket (shared with origin) |
-| `MFA_SESSION_KEY` | HS256 key for the `mfa_session` cookie (edge-internal: HTTP app signs ↔ Rust filter verifies) |
+| `MFA_SESSION_KEY` | HS256 key for the `__Host-mfa_session` cookie (edge-internal: HTTP app signs ↔ Rust filter verifies) |
 | `MFA_PROOF_SIGNING_KEY` | **ES256 private key (PKCS8)** — edge signs the Profile-B proof; origin verifies via JWKS. **Profile B only.** |
 | `ENROLL_API_KEY` | Gates `POST /auth/totp/enroll` |
 | `GCORE_API_TOKEN` | Token for KV seed writes via the Gcore API (scope to the single store) |

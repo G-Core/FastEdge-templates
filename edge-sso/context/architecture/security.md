@@ -51,6 +51,13 @@ sessions (see "Audience binding").
   `SubjectConfirmationData`, ±30s skew). Time-window checks are enforced **only
   when the IdP supplies the bound** — a `NotBefore`/`NotOnOrAfter` that is absent
   is treated as "no bound", not as failure (see the limitation below).
+- **Same-name cookies.** A security cookie that appears twice is refused, never
+  first-match: a sibling subdomain can add one and choose the order. The default
+  session and flow cookie names carry `__Host-`, so it cannot plant one either;
+  a custom cookie name without that prefix gives this up.
+- **CDN cache.** In the `header` and `cookie` variants the filter's response hook
+  sends `Cache-Control: private, no-store`, so a per-user origin response is never
+  stored. The filter must be attached on response headers for this.
 - **Request binding.** Login mints an `AuthnRequest` ID carried in a signed
   `RelayState` (`requestId.tag`, HMAC, ≤80 bytes); the callback requires the
   assertion's signed `InResponseTo` to equal it. Rejects responses to requests we
