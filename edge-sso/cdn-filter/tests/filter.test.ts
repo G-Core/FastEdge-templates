@@ -398,6 +398,21 @@ for (const [label, secret] of [
         runnerConfig: { dotenv: { enabled: true, path: spoofCfgDir } },
         tests: [
           {
+            name: "old sso_session: ours is stripped, the origin's own is kept",
+            run: async (runner) => {
+              const r = await runFlow(runner, {
+                url: "built-in",
+                requestHeaders: {
+                  cookie: `__Host-sso_session=${jwtSubOnly}; sso_session=${jwtSubOnly}; sso_session=origin-own`,
+                },
+              });
+              const sent = r.hookResults.onRequestHeaders.output.request.headers["cookie"];
+              if (sent !== "sso_session=origin-own") {
+                throw new Error(`expected cookie 'sso_session=origin-own', got ${JSON.stringify(sent)}`);
+              }
+            },
+          },
+          {
             name: "spoofed X-SSO-User replaced by filter value, no duplicate",
             run: async (runner) => {
               const r = await runFlow(runner, {

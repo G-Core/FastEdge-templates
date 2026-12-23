@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -80,18 +81,22 @@ impl Context for SsoGuard {}
 const DEFAULT_AUTH_PREFIX: &str = "/auth";
 const DEFAULT_COOKIE: &str = "__Host-sso_session";
 // Cookies the origin never gets, in any variant: the auth-app's pending-login
-// cookies (Path=/, and the OAuth ones carry the PKCE verifier), and the previous
-// default session cookie, which browsers keep after an upgrade while its token is
-// still valid.
-const NEVER_FORWARD: [&str; 7] = [
+// cookies (Path=/, and the OAuth ones carry the PKCE verifier).
+const NEVER_FORWARD: [&str; 6] = [
     "__Host-gg_oauth_state",
     "__Host-ms_oauth_state",
     "__Host-gh_oauth_state",
     "__Host-fb_oauth_state",
     "__Host-saml_req",
     "saml_relay",
-    "sso_session",
 ];
+// The previous default session cookie: browsers keep it after an upgrade while its
+// token is still valid. An origin may use this name for a cookie of its own, so it
+// is dropped only when the value verifies as one of this gate's sessions.
+const LEGACY_COOKIE: &str = "sso_session";
+// A request can repeat the old cookie name many times; only this many values are
+// verified, and any further ones are dropped unread.
+const MAX_LEGACY_CHECKS: u32 = 4;
 // Forward clock-skew tolerance for the iat check. A token we sign should never
 // carry an issued-at in the future; allow a small skew between the auth-app and
 // the edge before treating a future iat as a fault and failing closed.
@@ -197,9 +202,15 @@ impl HttpContext for SsoGuard {
         );
 
         // gate-only and header variants: strip the session cookie so origins
-        // never see the raw JWT. Every variant: strip NEVER_FORWARD.
+        // never see the raw JWT. Every variant: strip NEVER_FORWARD and our own
+        // LEGACY_COOKIE.
         let strip = variant.strip_session_cookie();
-        if let Some(kept) = origin_cookies(&cookie_header, &cookie_name, strip) {
+        let checks = Cell::new(0);
+        let ours = |value: &str| {
+            checks.set(checks.get() + 1);
+            checks.get() > MAX_LEGACY_CHECKS || verify_jwt(value, variant).is_ok()
+        };
+        if let Some(kept) = origin_cookies(&cookie_header, &cookie_name, strip, ours) {
             if kept.is_empty() {
                 self.set_http_request_header("cookie", None);
             } else {
@@ -357,21 +368,25 @@ fn has_suspicious_sequence(path: &str) -> bool {
 
 /// The Cookie header the origin should get, or None when nothing has to change.
 /// The configured session cookie is kept unless `strip_session`, even when it is
-/// named like a NEVER_FORWARD entry.
-fn origin_cookies(header: &str, session: &str, strip_session: bool) -> Option<String> {
+/// named like a NEVER_FORWARD entry. `ours` says whether a LEGACY_COOKIE value is
+/// a session of this gate.
+fn origin_cookies(
+    header: &str,
+    session: &str,
+    strip_session: bool,
+    ours: impl Fn(&str) -> bool,
+) -> Option<String> {
     let dropped = |pair: &str| {
-        let name = pair.split('=').next().unwrap_or_default();
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
         if name == session {
             strip_session
         } else {
-            NEVER_FORWARD.contains(&name)
+            NEVER_FORWARD.contains(&name) || (name == LEGACY_COOKIE && ours(value))
         }
     };
     let pairs: Vec<&str> = header.split(';').map(str::trim).collect();
-    if !pairs.iter().any(|p| dropped(p)) {
-        return None;
-    }
-    Some(pairs.into_iter().filter(|p| !dropped(p)).collect::<Vec<_>>().join("; "))
+    let kept: Vec<&str> = pairs.iter().copied().filter(|p| !dropped(p)).collect();
+    (kept.len() != pairs.len()).then(|| kept.join("; "))
 }
 
 fn extract_cookie(header: &str, name: &str) -> Option<String> {
@@ -695,16 +710,16 @@ mod origin_cookie_tests {
 
     #[test]
     fn pending_login_and_legacy_cookies_never_reach_the_origin() {
-        let h = "a=1; __Host-gg_oauth_state=s; __Host-saml_req=r; sso_session=old; __Host-sso_session=t";
-        assert_eq!(origin_cookies(h, "__Host-sso_session", true).as_deref(), Some("a=1"));
+        let h = "a=1; __Host-gg_oauth_state=s; __Host-saml_req=r; sso_session=ours; __Host-sso_session=t";
+        assert_eq!(origin_cookies(h, "__Host-sso_session", true, |v| v == "ours").as_deref(), Some("a=1"));
         assert_eq!(
-            origin_cookies(h, "__Host-sso_session", false).as_deref(),
+            origin_cookies(h, "__Host-sso_session", false, |v| v == "ours").as_deref(),
             Some("a=1; __Host-sso_session=t")
         );
     }
 
     #[test]
     fn a_configured_cookie_with_the_old_name_is_still_forwarded() {
-        assert_eq!(origin_cookies("sso_session=t", "sso_session", false), None);
+        assert_eq!(origin_cookies("sso_session=t", "sso_session", false, |v| v == "ours"), None);
     }
 }

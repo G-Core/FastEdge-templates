@@ -199,6 +199,20 @@ await suite(
       },
     },
     {
+      name: "old mfa_session: ours is stripped, the origin's own is kept",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: PROTECTED_URL,
+          requestHeaders: { cookie: `${DEFAULT_COOKIE}=${validJwt}; mfa_session=${validJwt}; mfa_session=origin-own` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "mfa_session=origin-own") {
+          throw new Error(`expected cookie 'mfa_session=origin-own', got ${JSON.stringify(sent)}`);
+        }
+      },
+    },
+    {
       name: "only __Host-mfa_session cookie → cookie header cleared",
       run: async (runner) => {
         const r = await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(validJwt) });
