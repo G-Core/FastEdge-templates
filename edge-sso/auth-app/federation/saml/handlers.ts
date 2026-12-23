@@ -15,6 +15,10 @@ import { resolveRuntimeConfig, requireAudience } from "../config.js";
 import { validateRedirect } from "../util/redirect.js";
 
 const RELAY_COOKIE = "saml_relay";
+// Holds the AuthnRequest ID of the login this browser started. The `__Host-`
+// prefix (host-only, Path=/) stops a sibling subdomain from planting it.
+const REQUEST_COOKIE = "__Host-saml_req";
+const REQUEST_COOKIE_ATTRS = "HttpOnly; Secure; SameSite=None; Path=/";
 const SESSION_COOKIE = "sso_session";
 
 export async function handleSamlLogin(c: Context): Promise<Response> {
@@ -39,6 +43,11 @@ export async function handleSamlLogin(c: Context): Promise<Response> {
     c.header(
       "Set-Cookie",
       `${RELAY_COOKIE}=${relayCookieValue}; HttpOnly; Secure; SameSite=None; Path=/auth; Max-Age=300`,
+    );
+    c.header(
+      "Set-Cookie",
+      `${REQUEST_COOKIE}=${requestId}; ${REQUEST_COOKIE_ATTRS}; Max-Age=300`,
+      { append: true },
     );
 
     return c.redirect(idpUrl, 302);
@@ -79,6 +88,17 @@ export async function handleSamlCallback(
       throw new Error("Missing or invalid RelayState request binding");
     }
 
+    // RelayState is carried by whoever holds it, so also require that this
+    // browser started that login. Without this, another site can post its own
+    // SAMLResponse here and sign the visitor in as someone else (login CSRF).
+    const cookieHeader = c.req.header("cookie") ?? "";
+    const bound = [
+      ...cookieHeader.matchAll(new RegExp(`(?:^|;)\\s*${REQUEST_COOKIE}=([^;]*)`, "g")),
+    ];
+    if (bound.length !== 1 || bound[0][1] !== expectedRequestId) {
+      throw new Error("Login was not started by this browser (request cookie missing or mismatched)");
+    }
+
     const claims = await validateSamlResponse(samlResponseB64, config);
 
     if (claims.inResponseTo !== expectedRequestId) {
@@ -89,7 +109,6 @@ export async function handleSamlCallback(
     // using it. RelayState is no longer a redirect source — it carries the
     // signed request binding above.
     let redirectUrl = "/";
-    const cookieHeader = c.req.header("cookie") ?? "";
     const relayCookieMatch = cookieHeader.match(
       new RegExp(`(?:^|;\\s*)${RELAY_COOKIE}=([^;]+)`),
     );
@@ -116,11 +135,15 @@ export async function handleSamlCallback(
 
     const sessionCookieName = getEnv("SESSION_COOKIE") || SESSION_COOKIE;
 
-    // Clear the relay cookie, then set the session cookie.
+    // Clear the login cookies, then set the session cookie. They are kept on a
+    // failed callback so a forged cross-site POST cannot cancel a real login.
     c.header(
       "Set-Cookie",
       `${RELAY_COOKIE}=; Path=/auth; HttpOnly; Secure; SameSite=None; Max-Age=0`,
     );
+    c.header("Set-Cookie", `${REQUEST_COOKIE}=; ${REQUEST_COOKIE_ATTRS}; Max-Age=0`, {
+      append: true,
+    });
     c.header(
       "Set-Cookie",
       `${sessionCookieName}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400`,

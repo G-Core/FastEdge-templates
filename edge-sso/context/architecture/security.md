@@ -55,6 +55,12 @@ sessions (see "Audience binding").
   `RelayState` (`requestId.tag`, HMAC, ≤80 bytes); the callback requires the
   assertion's signed `InResponseTo` to equal it. Rejects responses to requests we
   never issued and forged/altered `RelayState`.
+- **Browser binding.** Login also sets the request ID in a `__Host-saml_req`
+  cookie (`SameSite=None`, 5 minutes). The callback requires exactly one such
+  cookie, equal to the ID in `RelayState`, before it issues a session, so a
+  response obtained in one browser cannot sign in another (login CSRF). A login
+  therefore has to finish within 5 minutes, start on the same host as
+  `SP_ACS_URL`, and a second login started in another tab replaces the first.
 - **Post-login redirect** is carried in the `saml_relay` cookie (`SameSite=None`
   so it survives the IdP's cross-site POST callback; HttpOnly, Secure, signed,
   300s) and re-validated against the redirect allowlist on read.
