@@ -10,9 +10,12 @@ customer gets a second factor without building TOTP themselves.
 
 Attach the CDN filter to **on request headers** and **on response headers**. The
 second marks protected responses `private, no-store`. Without it the CDN can
-cache one user's page and serve it to another. For every response behind the gate, also turn CDN caching off
-for the protected paths if your CDN rule forces a cache time, and purge the cache
-after upgrading.
+cache one user's page and serve it to another.
+
+Turn CDN caching **off** for the protected paths, and purge the cache, if either:
+
+- your CDN rule forces a cache time: it ignores `no-store`;
+- the CDN origin is a FastEdge app: we saw the response stage not run there.
 
 ## Components
 
