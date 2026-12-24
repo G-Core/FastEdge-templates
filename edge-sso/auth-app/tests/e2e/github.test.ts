@@ -132,7 +132,7 @@ async function main() {
         runnerConfig: { dotenv: { enabled: true, path: tmpDir } },
         tests: [
           {
-            name: "github e2e: happy path sets sso_session with github id and redirects to original url",
+            name: "github e2e: happy path sets __Host-sso_session with github id and redirects to original url",
             run: async (runner) => {
               const loginRes = await runner.execute({
                 path: "/auth/login/github?redirect=/foo",
@@ -158,18 +158,18 @@ async function main() {
                 throw new Error("login response missing Set-Cookie");
               }
               const stateCookieMatch = setCookie.match(
-                /gh_oauth_state=([^;]+)/,
+                /__Host-gh_oauth_state=([^;]+)/,
               );
               if (!stateCookieMatch) {
                 throw new Error(
-                  `gh_oauth_state cookie not found in: ${setCookie}`,
+                  `__Host-gh_oauth_state cookie not found in: ${setCookie}`,
                 );
               }
 
               const cbRes = await runner.execute({
                 path: `/auth/callback/github?state=${encodeURIComponent(state)}&code=fake-code`,
                 method: "GET",
-                headers: { cookie: `gh_oauth_state=${stateCookieMatch[1]}` },
+                headers: { cookie: `__Host-gh_oauth_state=${stateCookieMatch[1]}` },
               });
               if (cbRes.status !== 302) {
                 throw new Error(
@@ -187,11 +187,11 @@ async function main() {
                 throw new Error("callback response missing Set-Cookie");
               }
               const sessionMatch = cbSetCookie.match(
-                /sso_session=([^;]+)/,
+                /__Host-sso_session=([^;]+)/,
               );
               if (!sessionMatch) {
                 throw new Error(
-                  `sso_session cookie not found in: ${cbSetCookie}`,
+                  `__Host-sso_session cookie not found in: ${cbSetCookie}`,
                 );
               }
               // JWT format: header.payload.signature — take [1] for payload

@@ -6,12 +6,26 @@ this app hosts the 6-digit challenge, verifies the code (with replay and
 brute-force protection), and hands back a signed assertion the origin trusts — so a
 customer gets a second factor without building TOTP themselves.
 
+## Attach the filter to both stages
+
+Attach the CDN filter to **on request headers** and **on response headers**. The
+second marks protected responses `private, no-store`. Without it the CDN can
+cache one user's page and serve it to another.
+
+**Upgrading an existing resource: purge the CDN cache for the protected paths.** Pages
+cached before the upgrade are still served, because a cache hit skips the response stage.
+
+Also turn CDN caching **off** for the protected paths if either:
+
+- your CDN rule forces a cache time: it ignores `no-store`;
+- the CDN origin is a FastEdge app: we saw the response stage not run there.
+
 ## Components
 
 | Component | Language | Role |
 | --- | --- | --- |
-| `otp-app/` | TypeScript + Hono (WASM) | HTTP app: challenge, verify, enroll, self-service activate, logout, JWKS, health. Signs the `mfa_session` cookie (HS256) and the optional ES256 proof. |
-| `otp-filter/` | Rust (proxy-wasm) | CDN enforcement filter: verifies `mfa_session` on protected paths, **default-deny** and **fail-closed**. |
+| `otp-app/` | TypeScript + Hono (WASM) | HTTP app: challenge, verify, enroll, self-service activate, logout, JWKS, health. Signs the `__Host-mfa_session` cookie (HS256) and the optional ES256 proof. |
+| `otp-filter/` | Rust (proxy-wasm) | CDN enforcement filter: verifies `__Host-mfa_session` on protected paths, **default-deny** and **fail-closed**. |
 
 **Two enforcement profiles:** **A** (default) — the filter enforces, zero origin
 code; **B** (opt-in) — the origin verifies a one-time ES256 proof via JWKS and mints
@@ -54,7 +68,7 @@ Set the environment variables and secrets from your `.env` files on each templat
 **CDN wiring:** attach `otp-app` as a CDN origin on the `{AUTH_PREFIX}/*` path rule
 of the customer's CDN resource; attach `otp-filter` as the CDN proxy app in front
 of the protected paths (bypassing `{AUTH_PREFIX}` + `/health`). The app and the
-origin share the CDN host so `mfa_session` is first-party host-only.
+origin share the CDN host so `__Host-mfa_session` is first-party host-only.
 
 ## ⚠️ Security — read before deploying
 
@@ -70,7 +84,7 @@ This is an authentication gate; misconfiguration can make it bypassable. At mini
   binding can, at verify time. But the token can overwrite any user's seed via the same
   write endpoint. Use a single-tenant, per-customer isolated KV store and scope
   `GCORE_API_TOKEN` to that one store.
-- **The edge `mfa_session` is short-lived (8h, non-sliding) and not cross-PoP
+- **The edge `__Host-mfa_session` is short-lived (8h, non-sliding) and not cross-PoP
   revocable.** Understand the accepted residual risks before relying on it.
 - **CDN logs include user identity.** The filter logs the session subject (`sub`)
   and request path on each authorized request. If `sub` contains PII, review your

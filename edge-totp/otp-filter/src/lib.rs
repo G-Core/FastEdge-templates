@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -31,11 +32,18 @@ struct OtpGuard;
 
 impl Context for OtpGuard {}
 
-const DEFAULT_COOKIE: &str = "mfa_session";
+const DEFAULT_COOKIE: &str = "__Host-mfa_session";
 const DEFAULT_AUTH_PREFIX: &str = "/auth/totp";
 const EXPECTED_ALG: &str = "HS256";
 // Cookie otp-app uses for a pending self-service enrolment (holds the seed).
 const ENROLL_COOKIE: &str = "totp_enroll";
+// The previous default session cookie: browsers keep it after an upgrade while its
+// token is still valid. An origin may use this name for a cookie of its own, so it
+// is dropped only when the value verifies as one of this gate's sessions.
+const LEGACY_COOKIE: &str = "mfa_session";
+// A request can repeat the old cookie name many times; only this many values are
+// verified, and any further ones are dropped unread.
+const MAX_LEGACY_CHECKS: u32 = 4;
 // An HS256 key shorter than this can be brute-forced offline from one token.
 const MIN_KEY_BYTES: usize = 32;
 // The .env.example placeholder starts with this; it is public, so a key that still
@@ -123,13 +131,29 @@ impl HttpContext for OtpGuard {
 
         Action::Continue
     }
+
+    // Runs when the origin answers, before the CDN stores the response. A cache
+    // hit skips this hook and serves what was stored, so a response behind the
+    // gate must not be stored at all: it may belong to one signed-in user.
+    fn on_http_response_headers(&mut self, _: usize, _: bool) -> Action {
+        self.set_http_response_header("cache-control", Some("private, no-store"));
+        // nginx ranks this above Cache-Control.
+        self.set_http_response_header("x-accel-expires", None);
+        Action::Continue
+    }
 }
 
 impl OtpGuard {
-    /// Remove the session cookie and the pending-enrolment cookie from the request.
+    /// Remove the session cookie, the pending-enrolment cookie and our own
+    /// LEGACY_COOKIE from the request.
     fn strip_gate_cookies(&mut self, cookie_name: &str) {
         let Some(header) = self.get_http_request_header("cookie") else { return };
-        match strip_cookies(&header, &[cookie_name, ENROLL_COOKIE]) {
+        let checks = Cell::new(0);
+        let ours = |value: &str| {
+            checks.set(checks.get() + 1);
+            checks.get() > MAX_LEGACY_CHECKS || verify_jwt(value).is_ok()
+        };
+        match strip_cookies(&header, &[cookie_name, ENROLL_COOKIE], ours) {
             Some(stripped) => self.set_http_request_header("cookie", Some(&stripped)),
             None => self.set_http_request_header("cookie", None),
         }
@@ -200,24 +224,27 @@ fn has_suspicious_sequence(path: &str) -> bool {
 
 fn extract_cookie(header: &str, name: &str) -> Option<String> {
     let needle = format!("{name}=");
-    for pair in header.split(';') {
-        let trimmed = pair.trim();
-        if trimmed.starts_with(needle.as_str()) {
-            return Some(trimmed[needle.len()..].to_string());
-        }
+    let mut values = header
+        .split(';')
+        .filter_map(|pair| pair.trim().strip_prefix(needle.as_str()));
+    // Exactly one: a sibling subdomain can add a second cookie of this name and
+    // choose which arrives first, so neither is trusted.
+    match (values.next(), values.next()) {
+        (Some(value), None) => Some(value.to_string()),
+        _ => None,
     }
-    None
 }
 
 /// Remove every cookie whose name is in `names`. Returns the remaining header,
 /// or None when nothing is left. Exact-name match only (`name=`), so look-alike
-/// names are untouched.
-fn strip_cookies(header: &str, names: &[&str]) -> Option<String> {
+/// names are untouched. A LEGACY_COOKIE goes too when `ours` accepts its value.
+fn strip_cookies(header: &str, names: &[&str], ours: impl Fn(&str) -> bool) -> Option<String> {
     let kept: Vec<&str> = header
         .split(';')
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .filter(|p| !names.iter().any(|n| p.starts_with(&format!("{n}="))))
+        .filter(|p| !p.split_once('=').is_some_and(|(n, v)| n == LEGACY_COOKIE && ours(v)))
         .collect();
     if kept.is_empty() {
         None
@@ -449,20 +476,26 @@ mod tests {
 
     #[test]
     fn strip_removes_session_and_enroll_cookies_only() {
-        let h = "theme=dark; mfa_session=abc; totp_enroll=xyz; sid=1";
-        assert_eq!(strip_cookies(h, &["mfa_session", "totp_enroll"]).as_deref(), Some("theme=dark; sid=1"));
+        let h = "theme=dark; __Host-mfa_session=abc; totp_enroll=xyz; sid=1";
+        assert_eq!(strip_cookies(h, &["__Host-mfa_session", "totp_enroll"], |_| false).as_deref(), Some("theme=dark; sid=1"));
     }
 
     #[test]
     fn strip_removes_every_copy_and_reports_empty() {
-        let h = "mfa_session=a; mfa_session=b; totp_enroll=c";
-        assert_eq!(strip_cookies(h, &["mfa_session", "totp_enroll"]), None);
+        let h = "__Host-mfa_session=a; __Host-mfa_session=b; totp_enroll=c";
+        assert_eq!(strip_cookies(h, &["__Host-mfa_session", "totp_enroll"], |_| false), None);
     }
 
     #[test]
     fn strip_does_not_touch_look_alike_names() {
         let h = "mfa_session_old=1; xtotp_enroll=2; totp_enroll_x=3";
-        assert_eq!(strip_cookies(h, &["mfa_session", "totp_enroll"]).as_deref(), Some(h));
+        assert_eq!(strip_cookies(h, &["__Host-mfa_session", "totp_enroll"], |_| false).as_deref(), Some(h));
+    }
+
+    #[test]
+    fn strip_takes_the_legacy_cookie_only_when_it_is_ours() {
+        let h = "mfa_session=ours; mfa_session=origin; a=1";
+        assert_eq!(strip_cookies(h, &[], |v| v == "ours").as_deref(), Some("mfa_session=origin; a=1"));
     }
 
     #[test]
@@ -486,5 +519,17 @@ mod tests {
         assert!(!is_app_route("/health", "/auth/totp"));
         assert!(!is_app_route("/auth/totp", "/auth/totp"));
         assert!(!is_app_route("/auth/totpx", "/auth/totp"));
+    }
+}
+
+#[cfg(test)]
+mod cookie_duplicate_tests {
+    use super::extract_cookie;
+
+    #[test]
+    fn a_cookie_sent_twice_is_refused() {
+        // A sibling subdomain can add a second one; which comes first is its choice.
+        assert_eq!(extract_cookie("__Host-mfa_session=planted; __Host-mfa_session=real", "__Host-mfa_session"), None);
+        assert_eq!(extract_cookie("a=1; __Host-mfa_session=real", "__Host-mfa_session").as_deref(), Some("real"));
     }
 }

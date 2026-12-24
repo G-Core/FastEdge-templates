@@ -34,6 +34,6 @@ for (const site of ["same-origin", undefined]) {
   test(`verify with Sec-Fetch-Site ${site ?? "absent (non-browser client)"} still works`, async () => {
     const r = await validVerify(site ? { "sec-fetch-site": site } : {});
     assert.equal(r.status, 303);
-    assert.match(r.headers.get("set-cookie") ?? "", /mfa_session=/);
+    assert.match(r.headers.get("set-cookie") ?? "", /__Host-mfa_session=/);
   });
 }

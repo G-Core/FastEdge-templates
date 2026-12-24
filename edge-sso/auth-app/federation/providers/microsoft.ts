@@ -13,11 +13,13 @@ import { signToken } from "../../session/token.js";
 import { resolveRuntimeConfig, requireAudience } from "../config.js";
 import { validateRedirect } from "../util/redirect.js";
 import { requireEnv, requireSecret } from "../../util/env";
+import { singleCookie } from "../util/cookie.js";
 
-const STATE_COOKIE = "ms_oauth_state";
+// `__Host-` (host-only, Path=/): a sibling subdomain cannot plant it.
+const STATE_COOKIE = "__Host-ms_oauth_state";
 // Short TTL — same reasoning as Google/GitHub state cookies (see google.ts comment).
 const STATE_TTL_SECONDS = 180;
-const SESSION_COOKIE = "sso_session";
+const SESSION_COOKIE = "__Host-sso_session";
 const SESSION_TTL_SECONDS = 86400;
 
 function resolveTenant(): string {
@@ -86,7 +88,7 @@ export async function handleMicrosoftLogin(c: Context): Promise<Response> {
 
     c.header(
       "Set-Cookie",
-      `${STATE_COOKIE}=${signedState}; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=${STATE_TTL_SECONDS}`,
+      `${STATE_COOKIE}=${signedState}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${STATE_TTL_SECONDS}`,
     );
 
     const { authorizeUrl } = microsoftEndpoints(tenant);
@@ -125,10 +127,10 @@ export async function handleMicrosoftCallback(
     if (!stateParam) return errorRedirect(c, "callback: missing state parameter");
 
     const cookieHeader = c.req.header("cookie") ?? "";
-    const match = cookieHeader.match(/(?:^|;\s*)ms_oauth_state=([^;]+)/);
-    if (!match) return errorRedirect(c, "callback: missing state cookie");
+    const stateCookie = singleCookie(cookieHeader, STATE_COOKIE);
+    if (!stateCookie) return errorRedirect(c, "callback: missing state cookie");
 
-    const verified = await verifyOAuthState(match[1], sessionSecret);
+    const verified = await verifyOAuthState(stateCookie, sessionSecret);
     if (!verified) {
       return errorRedirect(c, "callback: invalid or expired state cookie");
     }
@@ -230,7 +232,7 @@ export async function handleMicrosoftCallback(
     // Clear the state cookie, then set the session cookie.
     c.header(
       "Set-Cookie",
-      `${STATE_COOKIE}=; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
+      `${STATE_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
     );
     c.header(
       "Set-Cookie",

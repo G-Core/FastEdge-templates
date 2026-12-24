@@ -115,7 +115,7 @@ export function createAuthApp(options: AuthAppOptions): Hono {
     const { allowedOrigins } = resolveRuntimeConfig();
     const raw = c.req.query("redirect");
     const dest = raw !== undefined ? validateRedirect(raw, allowedOrigins) : "/";
-    const sessionCookieName = getEnv("SESSION_COOKIE") || "sso_session";
+    const sessionCookieName = getEnv("SESSION_COOKIE") || "__Host-sso_session";
     c.header(
       "Set-Cookie",
       `${sessionCookieName}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,

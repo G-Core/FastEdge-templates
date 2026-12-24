@@ -25,7 +25,7 @@ export const LOGIN_PAGE_URL = "https://cdn.example.com/auth/";
 export const CUSTOM_COOKIE = "my_session";
 export const CONFIGURED_PREFIX = `${LOGIN_PAGE_URL}?redirect=`;
 export const DEFAULT_PREFIX = "/auth/?redirect=";
-export const DEFAULT_COOKIE = "sso_session";
+export const DEFAULT_COOKIE = "__Host-sso_session";
 // Audience is required and fail-closed (the filter refuses every session when
 // SSO_AUDIENCE is unset), so every suite that expects a token to be ACCEPTED
 // configures this audience and mints tokens carrying it.
@@ -427,7 +427,7 @@ export async function runGateSuites(
       runnerConfig: { dotenv: { enabled: true, path: defDir } },
       tests: [
         {
-          name: "valid session in default sso_session cookie → Continue",
+          name: "valid session in default __Host-sso_session cookie → Continue",
           run: async (runner) => {
             const r = await runFlow(runner, {
               url: "built-in",

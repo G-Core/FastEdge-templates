@@ -138,6 +138,7 @@ The IdP will provide:
 - [x] Require exactly one signature + one assertion, bound to the verified subtree (XML Signature Wrapping defense) — **implemented**
 - [x] Strip XML comments before processing (CVE-2025-29775 / SAMLStorm) — **implemented**
 - [x] Bind the response to a request we issued (`InResponseTo` matches a signed `RelayState` request id) — **implemented**
+- [x] Bind the response to the browser that started the login (`__Host-saml_req` cookie) — **implemented**
 - [ ] One-time-use / replay of a captured full POST — **known gap** (the request binding stops substitution but not replay of a captured `SAMLResponse`+`RelayState`; needs writable state — see `security.md`)
 - [ ] Use HTTPS for all endpoints
 - [ ] Keep IdP certificate pinned / updated on rotation

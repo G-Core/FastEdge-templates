@@ -12,7 +12,7 @@ the origin where noted):
 - `HANDOFF_KEY` — HMAC key the **origin** uses to sign the short-lived handoff
   ticket and the **HTTP app** verifies. Proves "this user just passed the password
   step." The only key shared with the origin in Profile A.
-- `MFA_SESSION_KEY` — HS256 key the **HTTP app** signs `mfa_session` with and the
+- `MFA_SESSION_KEY` — HS256 key the **HTTP app** signs `__Host-mfa_session` with and the
   **Rust filter** verifies. Edge-internal; never shared with the origin.
 - `MFA_PROOF_SIGNING_KEY` (**Profile B only**) — **ES256 private key** the HTTP app
   signs the one-time proof with; the **origin** verifies it via the served **JWKS**
@@ -58,14 +58,14 @@ service**.
    e. **Replay guard:** atomically marks the consumed time-step in `Cache`
       (`used:<userId>:<step>`, TTL ≈ the validity window) so a code can't be reused.
       POP-local — defence-in-depth, not a global guarantee.
-   f. On success, mints the edge **`mfa_session`** = HS256(`MFA_SESSION_KEY`)
+   f. On success, mints the edge **`__Host-mfa_session`** = HS256(`MFA_SESSION_KEY`)
       `{ sub, amr:["otp"], iat, exp: now+MFA_SESSION_TTL, iss?, aud? }`, sets it as a
       host-only HttpOnly/Secure/SameSite=Lax cookie, and **303-redirects** to `next`
       (validated relative/same-host). **Profile B** additionally mints a one-time
       **ES256** proof `{ sub, amr:["otp"], iat, exp: now+PROOF_TTL, iss?, aud?, jti }`
       and delivers it as a short-lived cookie (never in a URL).
 5. Enforcement depends on the profile:
-   - **Profile A (default):** the **Rust filter** checks `mfa_session` on every request
+   - **Profile A (default):** the **Rust filter** checks `__Host-mfa_session` on every request
      (default-deny, fail-closed) and lets the user through. The origin needs no MFA
      crypto — `HANDOFF_KEY` is the only key it holds.
    - **Profile B (opt-in):** the origin verifies the one-time ES256 proof via the
@@ -88,6 +88,6 @@ defence-in-depth.
 
 Deploy the HTTP app as a CDN origin on `{AUTH_PREFIX}/*` of the customer's CDN
 resource (path rule), so the challenge UI and the origin are the **same host** → the
-`mfa_session` cookie is first-party host-only and `next` stays same-origin. Same-host
+`__Host-mfa_session` cookie is first-party host-only and `next` stays same-origin. Same-host
 is required: the proof and session are consumed at the edge into a host-only cookie,
 so there is no cross-host URL-token path.

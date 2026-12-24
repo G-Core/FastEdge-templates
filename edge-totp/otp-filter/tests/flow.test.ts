@@ -97,7 +97,7 @@ const resource = {
     filter: { wasm: FILTER_WASM, dotenv: { enabled: true, path: filterDir } },
     otp: { wasm: APP_WASM, dotenv: { enabled: true, path: appDir } },
   },
-  main: { hooks: { onRequestHeaders: "filter" }, origin: { url: "built-in" } }, // echo: reports what the origin received
+  main: { hooks: { onRequestHeaders: "filter", onResponseHeaders: "filter" }, origin: { url: "built-in" } }, // echo: reports what the origin received
   rules: [{ name: "totp", match: "^/auth/totp/", origin: { app: "otp" } }],
   request: { url: `${HOST}/private` },
 };
@@ -121,7 +121,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
       },
     },
     {
-      name: "full login: verify → mfa_session → protected path reaches origin, cookie stripped",
+      name: "full login: verify → __Host-mfa_session → protected path reaches origin, cookie stripped",
       async run(res, ctx) {
         const v = await res.request({
           url: `${HOST}/auth/totp/verify`,
@@ -130,16 +130,18 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
           body: JSON.stringify({ t: await ticket("victim"), code: await totp(SEEDS.victim) }),
         });
         expect(v.finalResponse.status === 303, `verify status ${v.finalResponse.status} ${v.finalResponse.body.slice(0, 120)}`);
-        const session = cookieValue(cookiesSet(v), "mfa_session");
-        expect(session, "no mfa_session issued");
-        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `mfa_session=${session}; theme=dark` } });
+        const session = cookieValue(cookiesSet(v), "__Host-mfa_session");
+        expect(session, "no __Host-mfa_session issued");
+        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `__Host-mfa_session=${session}; theme=dark` } });
         expect(r.finalResponse.status === 200, `protected status ${r.finalResponse.status}`);
         const cookie = asArray(originSaw(r).cookie).join(";");
-        expect(!cookie.includes("mfa_session") && cookie.includes("theme=dark"), `origin saw cookie "${cookie}"`);
+        expect(!cookie.includes("__Host-mfa_session") && cookie.includes("theme=dark"), `origin saw cookie "${cookie}"`);
+        const cc = asArray(r.finalResponse.headers["cache-control"]).join(",");
+        expect(cc === "private, no-store", `cache-control "${cc}"`);
       },
     },
     {
-      name: "KNOWN GAP F2: mallory's mfa_session + the victim's origin session passes the filter",
+      name: "KNOWN GAP F2: mallory's __Host-mfa_session + the victim's origin session passes the filter",
       async run(res, ctx) {
         const v = await res.request({
           url: `${HOST}/auth/totp/verify`,
@@ -147,9 +149,9 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ t: await ticket("mallory"), code: await totp(SEEDS.mallory) }),
         });
-        const malloryMfa = cookieValue(cookiesSet(v), "mfa_session");
+        const malloryMfa = cookieValue(cookiesSet(v), "__Host-mfa_session");
         expect(malloryMfa, "mallory got no session");
-        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `origin_session=VICTIM-PASSWORD-SESSION; mfa_session=${malloryMfa}` } });
+        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `origin_session=VICTIM-PASSWORD-SESSION; __Host-mfa_session=${malloryMfa}` } });
         // Today: 200, and the origin receives the victim's session. After the sid contract this must be a deny.
         expect(r.finalResponse.status === 200, `expected the gap to reproduce (200), got ${r.finalResponse.status}`);
         expect(asArray(originSaw(r).cookie).join(";").includes("origin_session=VICTIM-PASSWORD-SESSION"), "origin did not receive the victim session");
@@ -168,9 +170,9 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ t: await ticket("mallory"), code: await totp(SEEDS.mallory) }),
         });
-        const mfa = cookieValue(cookiesSet(v), "mfa_session");
+        const mfa = cookieValue(cookiesSet(v), "__Host-mfa_session");
         // a cookie issued before the scoping (Path=/) is still sent to every path: the filter must drop it
-        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `mfa_session=${mfa}; totp_enroll=${cookieValue([set!], "totp_enroll")}; theme=dark` } });
+        const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `__Host-mfa_session=${mfa}; totp_enroll=${cookieValue([set!], "totp_enroll")}; theme=dark` } });
         expect(r.finalResponse.status === 200, `status ${r.finalResponse.status}`);
         const seen = asArray(originSaw(r).cookie).join(";");
         expect(!seen.includes("totp_enroll") && seen.includes("theme=dark"), `origin saw cookie "${seen}"`);
@@ -192,7 +194,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
           body: JSON.stringify({ code: await totp(seedInCookie) }),
         });
         expect(p.finalResponse.status === 409, `expected 409, got ${p.finalResponse.status} ${p.finalResponse.body.slice(0, 100)}`);
-        expect(!cookieValue(cookiesSet(p), "mfa_session"), "an mfa_session was issued");
+        expect(!cookieValue(cookiesSet(p), "__Host-mfa_session"), "an __Host-mfa_session was issued");
         expect(current.puts.length === 0, `the app attempted ${current.puts.length} seed write(s)`);
       },
     },
@@ -207,7 +209,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         const padded = await verify(t + "=", 1);
         expect(first.finalResponse.status === 303, `first ${first.finalResponse.status}`);
         expect(replay.finalResponse.status === 400, `replay ${replay.finalResponse.status}`);
-        expect(padded.finalResponse.status === 400 && !cookieValue(cookiesSet(padded), "mfa_session"), `padded ${padded.finalResponse.status}`);
+        expect(padded.finalResponse.status === 400 && !cookieValue(cookiesSet(padded), "__Host-mfa_session"), `padded ${padded.finalResponse.status}`);
       },
     },
   {
@@ -223,7 +225,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         body: JSON.stringify({ code: await totp(seed) }),
       });
       expect(p.finalResponse.status === 200 && JSON.parse(p.finalResponse.body).next === "/private", `activate ${p.finalResponse.status} ${p.finalResponse.body.slice(0, 100)}`);
-      expect(cookieValue(cookiesSet(p), "mfa_session"), "no mfa_session after activation");
+      expect(cookieValue(cookiesSet(p), "__Host-mfa_session"), "no __Host-mfa_session after activation");
       expect(current.puts.length === 1, `${current.puts.length} writes`);
       const put = current.puts[0];
       const e = put.entries[0];
@@ -232,7 +234,7 @@ const tests: { name: string; run: (res: Resource, ctx: Ctx) => Promise<void> }[]
         url: `${HOST}/auth/totp/verify`, method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ t: await ticket("bob"), code: await totp(seed, 1) }),
       });
-      expect(v.finalResponse.status === 303 && cookieValue(cookiesSet(v), "mfa_session"), `login with the new seed: ${v.finalResponse.status}`);
+      expect(v.finalResponse.status === 303 && cookieValue(cookiesSet(v), "__Host-mfa_session"), `login with the new seed: ${v.finalResponse.status}`);
     },
   },
   {

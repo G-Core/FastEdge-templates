@@ -22,7 +22,7 @@ The governing principle is **"issue centrally, verify everywhere"**: the durable
 
 - **`otp-app` (TypeScript HTTP app)** — implemented and deployed. All routes live:
   challenge, verify, enroll, activate (self-service), logout, JWKS, health, KV seed.
-- **`otp-filter` (Rust proxy-wasm)** — implemented: verifies `mfa_session`,
+- **`otp-filter` (Rust proxy-wasm)** — implemented: verifies `__Host-mfa_session`,
   default-deny, fail-closed, traversal-safe bypass.
 - Design rationale is in `context/design/decisions.md`. Deployed app IDs/URLs are
   operational state and are kept out of this repo.
@@ -54,10 +54,10 @@ Browser ──▶ totp-app  GET /auth/totp/challenge?t=<ticket>   (hosted 6-digi
 Browser ──▶ totp-app  POST /auth/totp/verify {t, code}
                                    │ fetch seed for userId (KV read)
                                    │ verify TOTP (crypto.subtle HMAC) + replay/rate-limit (Cache)
-                                   │ set mfa_session cookie (HS256 MFA_SESSION_KEY, 8h)
+                                   │ set __Host-mfa_session cookie (HS256 MFA_SESSION_KEY, 8h)
                                    │ [Profile B] also mint one-time ES256 proof for origin (JWKS)
                                    ▼ 303 redirect to next (same-host; no URL token)
-Browser ──▶ Customer origin  (A default: Rust filter checks mfa_session, default-deny;
+Browser ──▶ Customer origin  (A default: Rust filter checks __Host-mfa_session, default-deny;
                               B opt-in: origin verifies ES256 proof via JWKS, mints own session)
 ```
 

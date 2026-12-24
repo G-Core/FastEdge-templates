@@ -20,7 +20,7 @@ the auth layer — the rest of the site is untouched:
 
 2. **Finish login on return to `next` — pick a profile:**
    - **Profile A (default, zero origin code):** the Rust filter enforces the edge
-     `mfa_session` (8h) on protected paths, so any request reaching the origin has
+     `__Host-mfa_session` (8h) on protected paths, so any request reaching the origin has
      passed MFA. The origin just re-identifies its `pre_mfa` user and mints its own
      session — **no proof verification, no crypto.** `HANDOFF_KEY` is the only key
      it holds.
@@ -51,12 +51,12 @@ Only the origin's auth module changes; the rest of the site stays as-is.
 | **JWKS** (Profile B only) | verify the one-time ES256 proof via `createRemoteJWKSet` (**public key only**) | sign the proof (`MFA_PROOF_SIGNING_KEY`) + serve `{AUTH_PREFIX}/.well-known/jwks.json` |
 
 > **Profile A shares only `HANDOFF_KEY`** — the origin holds no verification key at
-> all; the Rust filter enforces `mfa_session` (HS256 `MFA_SESSION_KEY`, edge-internal).
+> all; the Rust filter enforces `__Host-mfa_session` (HS256 `MFA_SESSION_KEY`, edge-internal).
 > Profile B adds the JWKS public-key fetch. No symmetric secret crosses to the origin
 > on the proof path.
 
 Both apps live on the **same CDN host** (path rule `{AUTH_PREFIX}/*` → totp-app), so
-the `mfa_session` cookie is first-party and host-only. Same-host is **required**: the
+the `__Host-mfa_session` cookie is first-party and host-only. Same-host is **required**: the
 proof and session are consumed at the edge into a host-only cookie, so there is no
 cross-host URL-token path.
 
@@ -66,7 +66,7 @@ The edge proves **"a second factor succeeded"**, not **"this specific request is
 Getting this boundary right is the difference between a real MFA gate and a bypassable one.
 
 - **Identity stays the origin's job.** In **Profile A** the Rust filter only verifies
-  that *a* valid `mfa_session` exists — it does not bind that session to the origin's
+  that *a* valid `__Host-mfa_session` exists — it does not bind that session to the origin's
   password identity, and it deliberately does **not** forward the user id to the origin.
   That's correct here: the origin already authenticated the password and re-identifies
   its `pre_mfa` user when minting its session. Do **not** add an unsigned
@@ -80,7 +80,7 @@ Getting this boundary right is the difference between a real MFA gate and a bypa
 - **Lock the origin to edge-only traffic (required).** Any edge gate — Profile A or B —
   is only meaningful if the origin **cannot be reached except through the CDN**. If the
   origin's IP is directly reachable, an attacker simply skips the edge and the
-  `mfa_session`/filter never runs. Customers must restrict the origin to Gcore CDN
+  `__Host-mfa_session`/filter never runs. Customers must restrict the origin to Gcore CDN
   ingress (IP allowlist / origin auth / tunnel). Profile B is more robust here because
   the origin *independently verifies* the signed proof rather than trusting that the
   request came through the gate — prefer it when the origin can't be fully locked down.

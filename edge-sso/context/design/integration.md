@@ -16,11 +16,11 @@ Under single-domain routing (Option 3), the CDN routes `/auth/**` to the auth-ap
 | `/auth/login/microsoft` | GET | Start Microsoft OIDC. Honours `?redirect=`. |
 | `/auth/login/facebook` | GET | Start Facebook OAuth. Honours `?redirect=`. |
 | `/auth/login` | GET | Start SAML SSO. Honours `?redirect=`. |
-| `/auth/logout` | GET | **Sign out** — clears `sso_session` (`Max-Age=0`), redirects to the validated `?redirect=` (defaults to `/`). Not gated by the filter. |
+| `/auth/logout` | GET | **Sign out** — clears `__Host-sso_session` (`Max-Age=0`), redirects to the validated `?redirect=` (defaults to `/`). Not gated by the filter. |
 
 Each provider's OAuth/SAML callback lands on `/auth/callback/<provider>` (or `/auth/callback` for SAML) — these are used by the IdP, not called directly.
 
-`?redirect=<url>` is the post-login destination. After successful federation the auth-app sets the `sso_session` cookie and 302s to that URL.
+`?redirect=<url>` is the post-login destination. After successful federation the auth-app sets the `__Host-sso_session` cookie and 302s to that URL.
 
 The **enabled provider set** is resolved at runtime from `SSO_PROVIDERS` ∩ providers-whose-creds-are-present. The hosted page, `/auth/providers` and the login/callback routes (`onlyIfEnabled` in `federation/app.tsx`) are driven by the same resolution (`selectProviders`) so they never disagree: a disabled provider cannot be signed in with, not just hidden.
 

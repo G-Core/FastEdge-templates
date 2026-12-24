@@ -13,7 +13,7 @@ password login; the edge hosts the 6-digit challenge, verifies the code, guards
 against replay/brute-force, and produces a signed assertion the origin trusts. It
 ships as two deployables: **`otp-app`** (TypeScript HTTP app — challenge, verify,
 enroll, activate, logout, JWKS) and **`otp-filter`** (Rust proxy-wasm enforcement
-filter that gates protected paths on the `mfa_session` cookie). Two enforcement
+filter that gates protected paths on the `__Host-mfa_session` cookie). Two enforcement
 profiles: **A** (default — the filter enforces, zero origin code) and **B** (opt-in
 — the origin verifies an ES256 proof via JWKS and mints its own session).
 

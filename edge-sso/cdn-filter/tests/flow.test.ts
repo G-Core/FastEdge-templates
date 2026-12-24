@@ -102,7 +102,7 @@ async function makeResource(variant: Variant): Promise<Resource> {
       filter: { wasm: FILTER_WASM, dotenv: { enabled: true, path: filterDir } },
       auth: { wasm: APP_WASM, dotenv: { enabled: true, path: appDir } },
     },
-    main: { hooks: { onRequestHeaders: "filter" }, origin: { url: "built-in" } }, // echo: reports what the origin received
+    main: { hooks: { onRequestHeaders: "filter", onResponseHeaders: "filter" }, origin: { url: "built-in" } }, // echo: reports what the origin received
     rules: [{ name: "auth", match: "^/auth", origin: { app: "auth" } }],
     request: { url: `${HOST}/private` },
   });
@@ -123,13 +123,13 @@ async function login(res: Resource, redirect = "/private"): Promise<string> {
   expect(start.finalResponse.status === 302 && loc?.startsWith(STUB), `login: status ${start.finalResponse.status} location ${loc}`);
   const url = new URL(loc);
   idToken = await mintIdToken(url.searchParams.get("nonce")!);
-  const state = cookieValue(header(start, "set-cookie"), "gg_oauth_state");
+  const state = cookieValue(header(start, "set-cookie"), "__Host-gg_oauth_state");
   expect(state, "no oauth state cookie");
   const cb = await res.request({
     url: `${HOST}/auth/callback/google?state=${encodeURIComponent(url.searchParams.get("state")!)}&code=c`,
-    headers: { cookie: `gg_oauth_state=${state}` },
+    headers: { cookie: `__Host-gg_oauth_state=${state}` },
   });
-  const session = cookieValue(header(cb, "set-cookie"), "sso_session");
+  const session = cookieValue(header(cb, "set-cookie"), "__Host-sso_session");
   expect(tokenRequests.length > 0, "the auth app never redeemed the code at the token endpoint");
   expect(session, `callback: no session (status ${cb.finalResponse.status})`);
   return session;
@@ -171,14 +171,14 @@ for (const variant of ["gate-only", "header", "cookie"] as Variant[]) {
     });
     await check("full login: the session the auth app issues is accepted by the filter", async () => {
       const session = await login(res);
-      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `sso_session=${session}; theme=dark` } });
+      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `__Host-sso_session=${session}; theme=dark` } });
       expect(r.finalResponse.status === 200, `protected status ${r.finalResponse.status}`);
       const saw = originSaw(r);
       const cookie = asArray(saw.cookie).join(";");
       if (variant === "cookie") {
-        expect(cookie.includes(`sso_session=${session}`), `origin cookie "${cookie.slice(0, 60)}"`);
+        expect(cookie.includes(`__Host-sso_session=${session}`), `origin cookie "${cookie.slice(0, 60)}"`);
       } else {
-        expect(!cookie.includes("sso_session") && cookie.includes("theme=dark"), `origin cookie "${cookie.slice(0, 60)}"`);
+        expect(!cookie.includes("__Host-sso_session") && cookie.includes("theme=dark"), `origin cookie "${cookie.slice(0, 60)}"`);
       }
       if (variant === "header") {
         expect(asArray(saw["x-sso-user"])[0] === "google-sub-1", `x-sso-user ${JSON.stringify(saw["x-sso-user"])}`);
@@ -187,9 +187,15 @@ for (const variant of ["gate-only", "header", "cookie"] as Variant[]) {
         expect(saw["x-sso-user"] === undefined, "identity header present outside the header variant");
       }
     });
+    await check("an origin response behind the gate is not left cacheable (except gate-only)", async () => {
+      const session = await login(res);
+      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `__Host-sso_session=${session}` } });
+      const got = header(r, "cache-control").join(",");
+      expect((got === "private, no-store") === (variant !== "gate-only"), `cache-control "${got}"`);
+    });
     await check("a client-supplied x-sso-user header never reaches the origin as sent", async () => {
       const session = await login(res);
-      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `sso_session=${session}`, "x-sso-user": "admin" } });
+      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `__Host-sso_session=${session}`, "x-sso-user": "admin" } });
       expect(r.finalResponse.status === 200, `status ${r.finalResponse.status}`);
       const got = asArray(originSaw(r)["x-sso-user"]);
       expect(!got.some((v) => v.includes("admin")), `origin received the spoofed header: ${JSON.stringify(got)}`);
@@ -197,7 +203,7 @@ for (const variant of ["gate-only", "header", "cookie"] as Variant[]) {
     await check("a tampered session is refused", async () => {
       const session = await login(res);
       const bad = session.slice(0, -4) + (session.endsWith("AAAA") ? "BBBB" : "AAAA");
-      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `sso_session=${bad}` } });
+      const r = await res.request({ url: `${HOST}/private`, headers: { cookie: `__Host-sso_session=${bad}` } });
       expect(r.finalResponse.status === 302 && !r.origin, `status ${r.finalResponse.status}`);
     });
     await check("a disabled provider cannot be used to log in, even with a valid IdP answer", async () => {

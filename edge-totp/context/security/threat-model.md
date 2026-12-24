@@ -17,14 +17,14 @@ path.
 ## Protections in place
 
 **Token & crypto integrity**
-- Algorithms are **pinned**: `mfa_session` and the handoff ticket verify HS256 only;
+- Algorithms are **pinned**: `__Host-mfa_session` and the handoff ticket verify HS256 only;
   the Profile-B proof is ES256. The Rust filter rejects any non-HS256 token before
   touching the signature, so `none`/alg-switch is not reachable.
 - Signature checks are constant-time (`verify_slice` in the filter, jose in the app).
   TOTP code comparison and the enroll API-key comparison use a constant-time helper.
 - The Profile-B proof is **ES256/JWKS**: the origin holds only the public key and
   cannot forge proofs. Only `HANDOFF_KEY` is symmetric-shared with the origin (it is
-  the legitimate ticket minter). `mfa_session` (HS256) stays edge-internal.
+  the legitimate ticket minter). `__Host-mfa_session` (HS256) stays edge-internal.
 
 **Session / ticket handling**
 - Handoff ticket **requires `exp`** and is rejected past an absolute max age; a ticket
@@ -39,16 +39,22 @@ path.
   and does not consume the ticket; only `/verify` does. A ticket consumed before this
   claim scheme was deployed is remembered under the old key, so one consumed just before an
   upgrade can be accepted once more until its 10-minute maximum age runs out.
-- `iss`/`aud` are bound on `mfa_session` and the proof. The proof carries a unique
+- `iss`/`aud` are bound on `__Host-mfa_session` and the proof. The proof carries a unique
   `jti` and a short TTL and is delivered as a cookie — **never in a URL**. The app does
   not record redeemed proofs: single-use of the proof is the **origin's** job (keep the
   `jti` until `exp`).
 - Signing keys (`HANDOFF_KEY`, `MFA_SESSION_KEY`, `ENROLL_API_KEY`) must be at least 32
   bytes and distinct from one another; the app refuses to serve and the filter refuses
   every session otherwise. A shared key would let one token type stand in for another.
-- `mfa_session` is a host-only HttpOnly/Secure/SameSite=Lax cookie, 8h absolute.
+- `__Host-mfa_session` is a host-only HttpOnly/Secure/SameSite=Lax cookie, 8h absolute.
 
 **Verify path**
+- **Same-name cookies.** A security cookie that appears twice is refused, never
+  first-match: a sibling subdomain can add one and choose the order. The default
+  session and flow cookie names carry `__Host-`, so it cannot plant one either;
+  a custom cookie name without that prefix gives this up.
+- **CDN cache.** `otp-filter`'s response hook sends `Cache-Control: private,
+  no-store` on everything behind the gate. It must be attached on response headers.
 - **Replay guard** marks the consumed time-step atomically in `Cache` (incr-based, no
   TOCTOU window) so a code can't be reused within its validity window.
 - **Brute-force guard** counts failures per user in `Cache`, locks over `MAX_ATTEMPTS`,
@@ -58,7 +64,7 @@ path.
 
 **Enforcement filter (`otp-filter`)**
 - **Default-deny**: bypasses only `{AUTH_PREFIX}` paths and `/health`; everything else
-  requires a valid `mfa_session`. Does not enumerate "protected" paths.
+  requires a valid `__Host-mfa_session`. Does not enumerate "protected" paths.
 - **Fail-closed** on missing key / bad signature / expired token, and on an unset
   `MFA_AUDIENCE` (it refuses every session rather than trust a token it can't scope).
 - **Traversal-safe bypass**: refuses to bypass paths containing `..`, `//`, `\`,
@@ -66,7 +72,7 @@ path.
   `{AUTH_PREFIX}/../admin`) cannot slip past the gate.
 - A session must carry `exp`, a numeric `iat`, a non-empty `sub` and `amr` containing
   `otp`, as well as a valid signature and the expected `aud`/`iss`; the filter strips
-  `mfa_session` and the pending-enrolment `totp_enroll` cookie before the request
+  `__Host-mfa_session` and the pending-enrolment `totp_enroll` cookie before the request
   reaches the origin. Honours `nbf` when present; the unauthenticated redirect target is a **relative**
   path only (no attacker-controlled Host folded into `redirect=`).
 
@@ -94,7 +100,7 @@ path.
 eventually consistent with no atomic counters. These cannot be fully closed on
 FastEdge:
 
-- **R1 — Cross-PoP single-use.** A captured proof or `mfa_session` can be replayed at
+- **R1 — Cross-PoP single-use.** A captured proof or `__Host-mfa_session` can be replayed at
   a *different* PoP within its TTL; there is no global denylist. **Bound:** short TTLs,
   `aud`/`iss`/`jti` binding.
 - **R2 — Cross-PoP brute force.** A distributed attacker who already holds the password

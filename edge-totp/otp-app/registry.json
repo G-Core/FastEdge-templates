@@ -2,13 +2,13 @@
   "name": "TOTP - Challenge-Verify App",
   "api_type": "wasi-http",
   "template_id": 190,
-  "description": "Edge TOTP MFA bolt-on. Hosts the OTP challenge/verify UI and enrolment flow in front of an existing login. Pairs with totp-filter which enforces the mfa_session cookie on CDN resources.",
+  "description": "Edge TOTP MFA bolt-on. Hosts the OTP challenge/verify UI and enrolment flow in front of an existing login. Pairs with totp-filter which enforces the __Host-mfa_session cookie on CDN resources.",
   "params": [
     {
       "name": "MFA_SESSION_KEY",
       "data_type": "secret",
       "mandatory": true,
-      "descr": "HS256 key used to sign the mfa_session JWT. Must be set on both totp-app (signs) and totp-filter (verifies) with the same value. Use a random string of 32+ bytes.",
+      "descr": "HS256 key used to sign the __Host-mfa_session JWT. Must be set on both totp-app (signs) and totp-filter (verifies) with the same value. Use a random string of 32+ bytes.",
       "metadata": "{}"
     },
     {
@@ -50,28 +50,28 @@
       "name": "MFA_AUDIENCE",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Audience claim embedded in the mfa_session token (e.g. https://app.example.com). Required when pairing with totp-filter — the filter refuses every session unless its MFA_AUDIENCE matches. Must be identical on both apps.",
+      "descr": "Audience claim embedded in the __Host-mfa_session token (e.g. https://app.example.com). Required when pairing with totp-filter — the filter refuses every session unless its MFA_AUDIENCE matches. Must be identical on both apps.",
       "metadata": "{}"
     },
     {
       "name": "MFA_ISSUER",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Issuer claim embedded in the mfa_session token. Validated by totp-filter only when set on both apps. Defense-in-depth.",
+      "descr": "Issuer claim embedded in the __Host-mfa_session token. Validated by totp-filter only when set on both apps. Defense-in-depth.",
       "metadata": "{}"
     },
     {
       "name": "MFA_SESSION_COOKIE",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Name of the cookie carrying the mfa_session token. Must be identical on both totp-app and totp-filter. Default: mfa_session.",
-      "metadata": "{\"default_value\":\"mfa_session\"}"
+      "descr": "Name of the cookie carrying the __Host-mfa_session token. Must be identical on both totp-app and totp-filter. Default: __Host-mfa_session.",
+      "metadata": "{\"default_value\":\"__Host-mfa_session\"}"
     },
     {
       "name": "MFA_SESSION_TTL",
       "data_type": "string",
       "mandatory": false,
-      "descr": "How long the mfa_session cookie lives, in seconds. Default: 28800 (8 hours).",
+      "descr": "How long the __Host-mfa_session cookie lives, in seconds. Default: 28800 (8 hours).",
       "metadata": "{\"default_value\":\"28800\"}"
     },
     {
@@ -211,8 +211,8 @@
       "name": "MFA_PROOF_COOKIE",
       "data_type": "string",
       "mandatory": false,
-      "descr": "Profile B only. Name of the one-time ES256 proof cookie. Default: mfa_proof.",
-      "metadata": "{\"default_value\":\"mfa_proof\"}"
+      "descr": "Profile B only. Name of the one-time ES256 proof cookie. Default: __Host-mfa_proof.",
+      "metadata": "{\"default_value\":\"__Host-mfa_proof\"}"
     }
   ]
 }

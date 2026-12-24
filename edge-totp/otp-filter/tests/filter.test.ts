@@ -7,7 +7,7 @@
  * env/secret wiring, the deny()/redirect path, and the 401 fail-closed path
  * that pure-function tests can't reach.
  *
- * The filter is HS256-only (the edge-internal mfa_session). Tokens are minted
+ * The filter is HS256-only (the edge-internal __Host-mfa_session). Tokens are minted
  * with jose to match what otp-app's signMfaSession produces.
  */
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -27,7 +27,7 @@ const AUDIENCE = "https://app.example.com";
 const OTHER_AUDIENCE = "https://other.example.com";
 const ISSUER = "https://totp.example.com";
 const LOGIN_URL = "https://cdn.example.com/auth/totp/challenge";
-const DEFAULT_COOKIE = "mfa_session";
+const DEFAULT_COOKIE = "__Host-mfa_session";
 // A protected resource (not under the auth prefix), with a query string so we
 // can assert the redirect target is the *relative path* only.
 const PROTECTED_URL = "https://cdn.example.com/private/resource?foo=bar";
@@ -167,11 +167,11 @@ await suite(
   [SECRET_KEY_ENV, `FASTEDGE_VAR_ENV_MFA_AUDIENCE=${AUDIENCE}`, `FASTEDGE_VAR_ENV_MFA_LOGIN_URL=${LOGIN_URL}`],
   [
     {
-      name: "valid mfa_session → Continue",
+      name: "valid __Host-mfa_session → Continue",
       run: async (runner) => assertContinue(await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(validJwt) })),
     },
     {
-      name: "pending-enrolment cookie stripped before origin along with mfa_session",
+      name: "pending-enrolment cookie stripped before origin along with __Host-mfa_session",
       run: async (runner) => {
         const r = await runFlow(runner, {
           url: PROTECTED_URL,
@@ -185,7 +185,7 @@ await suite(
       },
     },
     {
-      name: "valid mfa_session stripped before origin, other cookies kept",
+      name: "valid __Host-mfa_session stripped before origin, other cookies kept",
       run: async (runner) => {
         const r = await runFlow(runner, {
           url: PROTECTED_URL,
@@ -199,7 +199,21 @@ await suite(
       },
     },
     {
-      name: "only mfa_session cookie → cookie header cleared",
+      name: "old mfa_session: ours is stripped, the origin's own is kept",
+      run: async (runner) => {
+        const r = await runFlow(runner, {
+          url: PROTECTED_URL,
+          requestHeaders: { cookie: `${DEFAULT_COOKIE}=${validJwt}; mfa_session=${validJwt}; mfa_session=origin-own` },
+        });
+        assertContinue(r);
+        const sent = headerValue(r.hookResults.onRequestHeaders.output.request.headers["cookie"] as string | string[] | undefined);
+        if (sent !== "mfa_session=origin-own") {
+          throw new Error(`expected cookie 'mfa_session=origin-own', got ${JSON.stringify(sent)}`);
+        }
+      },
+    },
+    {
+      name: "only __Host-mfa_session cookie → cookie header cleared",
       run: async (runner) => {
         const r = await runFlow(runner, { url: PROTECTED_URL, requestHeaders: cookie(validJwt) });
         assertContinue(r);

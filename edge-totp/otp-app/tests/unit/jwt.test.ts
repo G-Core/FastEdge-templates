@@ -132,7 +132,7 @@ test("verifyEnrollCookie: a validly signed cookie without iat is refused", async
   assert.equal(await verifyEnrollCookie(token, SECRET), null);
 });
 
-// --- mfa_session (verified in production by the Rust filter, not in TS) ---
+// --- __Host-mfa_session (verified in production by the Rust filter, not in TS) ---
 
 test("signMfaSession: emits HS256 token with sub/amr/exp/aud/iss", async () => {
   const token = await signMfaSession("alice", SECRET, 3600, {

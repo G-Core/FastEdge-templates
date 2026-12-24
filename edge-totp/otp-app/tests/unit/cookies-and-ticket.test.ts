@@ -76,7 +76,7 @@ test("a consumed ticket cannot be replayed with '=' appended", async () => {
   assert.equal(first.status, 303);
   const padded = await post("/verify", { t: t + "=", code: await generateCode(SEED, step() + 1) });
   assert.equal(padded.status, 400);
-  assert.equal(cookie(padded, "mfa_session").length, 0);
+  assert.equal(cookie(padded, "__Host-mfa_session").length, 0);
 });
 
 test("a consumed ticket cannot be replayed with trailing whitespace appended", async () => {
@@ -87,7 +87,7 @@ test("a consumed ticket cannot be replayed with trailing whitespace appended", a
   for (const [i, tail] of ["  ", "   ", "\t\t", "\n\n"].entries()) {
     const again = await post("/verify", { t: t + tail, code: await generateCode(SEED, step() + 1 + i) });
     assert.equal(again.status, 400, `replay accepted with tail ${JSON.stringify(tail)}`);
-    assert.equal(cookie(again, "mfa_session").length, 0);
+    assert.equal(cookie(again, "__Host-mfa_session").length, 0);
   }
 });
 
@@ -98,7 +98,7 @@ test("two concurrent verifies of one ticket with different valid codes: one sess
     post("/verify", { t, code: await generateCode(SEED, step()) }),
     post("/verify", { t, code: await generateCode(SEED, step() - 1) }),
   ]);
-  const sessions = [a, b].filter((r) => cookie(r, "mfa_session").length > 0);
+  const sessions = [a, b].filter((r) => cookie(r, "__Host-mfa_session").length > 0);
   assert.equal(sessions.length, 1, `statuses ${a.status} ${b.status}`);
 });
 

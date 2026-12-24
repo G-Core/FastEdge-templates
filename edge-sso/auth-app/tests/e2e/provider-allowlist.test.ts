@@ -90,9 +90,9 @@ async function googleLogin(r: Runner): Promise<{ session?: string; stage: string
   }
   const url = new URL(login.headers["location"]);
   idToken = await mintIdToken(url.searchParams.get("nonce")!);
-  const state = /gg_oauth_state=([^;]+)/.exec(parseSetCookieAsString(login.headers))![1];
-  const cb = await get(r, `/auth/callback/google?state=${encodeURIComponent(url.searchParams.get("state")!)}&code=c`, { cookie: `gg_oauth_state=${state}` });
-  return { session: /sso_session=([^;]+)/.exec(parseSetCookieAsString(cb.headers))?.[1], stage: "callback", status: cb.status };
+  const state = /__Host-gg_oauth_state=([^;]+)/.exec(parseSetCookieAsString(login.headers))![1];
+  const cb = await get(r, `/auth/callback/google?state=${encodeURIComponent(url.searchParams.get("state")!)}&code=c`, { cookie: `__Host-gg_oauth_state=${state}` });
+  return { session: /__Host-sso_session=([^;]+)/.exec(parseSetCookieAsString(cb.headers))?.[1], stage: "callback", status: cb.status };
 }
 
 const NOT_ENABLED = (what: string, status: number) => `${what}: expected 404 (provider not enabled), got ${status}`;

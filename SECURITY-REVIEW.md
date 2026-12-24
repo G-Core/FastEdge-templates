@@ -194,11 +194,13 @@ changes stored state from a form or fetch POST.
   A request with no such header is not a browser and is allowed. Without this, a
   page on another site can submit the form with the attacker's own ticket and sign
   the victim's browser in as the attacker (login CSRF).
-  **One exception, and only this one: the SAML assertion consumer service (ACS) POST**,
+  **Two exceptions.** An OAuth/OIDC callback is a navigation from the provider's
+  site, so this check would break logins: check instead that the `state` matches a
+  single `__Host-` cookie set when this browser started the login. The other is the
+  SAML assertion consumer service (ACS) POST,
   where the identity provider posts the user's browser to the endpoint, so a
   `Sec-Fetch-Site` check there would break every login. Do not report its absence on
-  the ACS and do not recommend it. Every other state-changing handler, including OAuth
-  callbacks and `/verify` and `/activate`, stays subject to the check. On the ACS, check
+  the ACS and do not recommend it. Every other state-changing handler, including `/verify` and `/activate`, stays subject to the check. On the ACS, check
   the binding to the browser instead: a cookie set when this browser started the login
   holds the request id (host-only, `__Host-` prefix where the platform allows it, and a
   second cookie of the same name is refused, so a sibling subdomain cannot supply it),

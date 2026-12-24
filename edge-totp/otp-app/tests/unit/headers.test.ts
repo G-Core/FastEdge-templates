@@ -35,7 +35,7 @@ test("verify failure page: no-store and frame-ancestors 'none'", async () => {
   noFrame(r);
 });
 
-test("verify success redirect (sets mfa_session): no-store", async () => {
+test("verify success redirect (sets __Host-mfa_session): no-store", async () => {
   fe.kv.set("totp:u1", SEED);
   const code = await generateCode(SEED, Math.floor(Date.now() / 1000 / 30));
   const r = await post("/verify", { t: await ticket(), code });

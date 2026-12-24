@@ -12,7 +12,7 @@ protection, and a signed proof token their origin can verify.
 ## Governing principle — "issue centrally, verify everywhere"
 
 The durable seed store is a **per-customer KV** (single-tenant, isolated); the edge
-only ever *verifies* and issues a short-lived signed assertion — an `mfa_session`
+only ever *verifies* and issues a short-lived signed assertion — an `__Host-mfa_session`
 cookie the filter checks, or an ES256 proof the origin verifies. The customer's site
 stays the source of truth for *who the user is* (the password step); the edge is a
 stateless verifier that produces a trustable "this user passed a second factor"

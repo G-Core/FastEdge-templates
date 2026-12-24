@@ -289,7 +289,7 @@ for (const [label, secret] of [
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
-                requestHeaders: { cookie: `sso_session=${jwtWithClaims}` },
+                requestHeaders: { cookie: `__Host-sso_session=${jwtWithClaims}` },
               });
               if (r.hookResults.onRequestHeaders.returnCode !== 0) {
                 throw new Error(
@@ -316,7 +316,7 @@ for (const [label, secret] of [
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
-                requestHeaders: { cookie: `sso_session=${jwtSubOnly}` },
+                requestHeaders: { cookie: `__Host-sso_session=${jwtSubOnly}` },
               });
               if (r.hookResults.onRequestHeaders.returnCode !== 0) {
                 throw new Error(
@@ -341,7 +341,7 @@ for (const [label, secret] of [
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
-                requestHeaders: { cookie: `sso_session=${jwtCrlfName}` },
+                requestHeaders: { cookie: `__Host-sso_session=${jwtCrlfName}` },
               });
               if (r.hookResults.onRequestHeaders.returnCode !== 0) {
                 throw new Error(
@@ -398,12 +398,27 @@ for (const [label, secret] of [
         runnerConfig: { dotenv: { enabled: true, path: spoofCfgDir } },
         tests: [
           {
+            name: "old sso_session: ours is stripped, the origin's own is kept",
+            run: async (runner) => {
+              const r = await runFlow(runner, {
+                url: "built-in",
+                requestHeaders: {
+                  cookie: `__Host-sso_session=${jwtSubOnly}; sso_session=${jwtSubOnly}; sso_session=origin-own`,
+                },
+              });
+              const sent = r.hookResults.onRequestHeaders.output.request.headers["cookie"];
+              if (sent !== "sso_session=origin-own") {
+                throw new Error(`expected cookie 'sso_session=origin-own', got ${JSON.stringify(sent)}`);
+              }
+            },
+          },
+          {
             name: "spoofed X-SSO-User replaced by filter value, no duplicate",
             run: async (runner) => {
               const r = await runFlow(runner, {
                 url: "built-in",
                 requestHeaders: {
-                  cookie: `sso_session=${jwtSubOnly}`,
+                  cookie: `__Host-sso_session=${jwtSubOnly}`,
                   "x-sso-user": "admin@corp.com",
                   "x-sso-email": "attacker@evil.com",
                   "x-sso-role": "admin",
