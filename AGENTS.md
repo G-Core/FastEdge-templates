@@ -36,9 +36,9 @@ Do not waste tokens on experiments. Do only what is asked.
 # SECURITY
 
 Templates here are built and published as products that run on customer edge
-traffic. Before proposing any change to a filter, auth app, or request/response
-handling, check the diff against `SECURITY-REVIEW.md` and do its cross-template
-check. These templates share no code, so a guard in one does not protect another.
+traffic. These templates share no code, so a guard in one does not protect another:
+when you fix or harden a filter, auth app, or request/response handling, check the
+other templates for the same flaw and add a test.
 
 # REPO CONTEXT
 

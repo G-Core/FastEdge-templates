@@ -1,7 +1,6 @@
 name: Workflow lint
 
-# The deterministic half of SECURITY-REVIEW.md item 15: the classes a linter can find in
-# workflow files, so the model audit is not the only gate. No secrets; safe for fork PRs.
+# The classes of workflow-file flaw a linter can find. No secrets; safe for fork PRs.
 
 on:
   pull_request:
