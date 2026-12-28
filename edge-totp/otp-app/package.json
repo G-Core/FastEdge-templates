@@ -11,10 +11,10 @@
     "@gcoredev/fastedge-sdk-js": "catalog:",
     "@gcoredev/fastedge-test": "catalog:",
     "tsx": "catalog:",
-    "typescript": "~5.9.3"
+    "typescript": "~7.1.2"
   },
   "dependencies": {
-    "hono": "^4.13.17",
+    "hono": "^5.0.4",
     "jose": "catalog:",
     "uqr": "^0.1.3"
   }
