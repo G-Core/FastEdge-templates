@@ -56,7 +56,7 @@ jobs:
 
       - name: Deploy ${{ inputs.template }} to preprod
         if: inputs.environment == 'preprod'
-        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
+        uses: gcore-github-actions/fastedge/deploy-template@016d02c963e0b63d141e9d32017c77a34fcce0c1 # v1.2.0
         with:
           api_key: ${{ secrets.API_KEY }}
           api_url: ${{ secrets.API_URL }}
@@ -69,7 +69,7 @@ jobs:
 
       - name: Deploy ${{ inputs.template }} to prod
         if: inputs.environment == 'prod'
-        uses: gcore-github-actions/fastedge/deploy-template@e6ad41caf13cd047759bde336d4410ecc162f4aa # v1.1.0
+        uses: gcore-github-actions/fastedge/deploy-template@016d02c963e0b63d141e9d32017c77a34fcce0c1 # v1.2.0
         with:
           api_key: ${{ secrets.API_KEY }}
           api_url: ${{ secrets.API_URL }}
