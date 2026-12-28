@@ -9,7 +9,7 @@
     "test": "node --import=tsx/esm tests/filter.test.ts"
   },
   "devDependencies": {
-    "@gcoredev/fastedge-test": "^0.4.1",
+    "@gcoredev/fastedge-test": "^0.4.4",
     "tsx": "^4.20.6"
   }
 }

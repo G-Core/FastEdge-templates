@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@gcoredev/fastedge-test':
-        specifier: ^0.4.1
-        version: 0.4.1
+        specifier: ^0.4.4
+        version: 0.4.4
       tsx:
         specifier: ^4.20.6
         version: 4.23.16
@@ -173,8 +173,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@gcoredev/fastedge-test@0.4.1':
-    resolution: {integrity: sha512-o0u4nxgBIDAuCM7CkYoIhaoHBg5buecc6uRRlhi8VPgjvyPq7LOyyDmYJ0oc/Pwaenu/eQQ/XR1ix5RW3j/1qQ==}
+  '@gcoredev/fastedge-test@0.4.4':
+    resolution: {integrity: sha512-iFfHops4FdRlkJ4sBxUinE7wmODIo9xdCC9it3OQQzkZRKcKq+WbUh+6TC5U6HnWjtsFvf+jG8EVNwAKBMlgtg==}
     engines: {node: '>=22.13'}
     hasBin: true
     peerDependencies:
@@ -613,7 +613,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@gcoredev/fastedge-test@0.4.1':
+  '@gcoredev/fastedge-test@0.4.4':
     dependencies:
       '@types/ws': 8.18.2
       express: 4.22.3
