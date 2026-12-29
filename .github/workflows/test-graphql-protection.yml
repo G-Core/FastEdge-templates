@@ -1,0 +1,55 @@
+name: Test graphql-protection
+
+on:
+  pull_request:
+    paths:
+      - "graphql-protection/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-graphql-protection.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test graphql-protection
+    # No secrets: the build image is public, so a GitHub-hosted runner is enough.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/setup-node
+        with:
+          working_directory: graphql-protection
+
+      - name: Build Rust filter
+        uses: ./.github/build-rust
+        with:
+          rust_package: graphql-protection
+          working_directory: graphql-protection
+          output_path: graphql-protection/wasm/graphql-protection.wasm
+
+      # Black-box tests run the wasm left in target/ by the build step
+      - name: Filter tests
+        working-directory: graphql-protection
+        run: pnpm test
+
+      # Rust unit tests run natively (the filter itself is built for wasm32-wasip1), in the
+      # same build image as the build step. Path-matching cases that the black-box runner
+      # cannot send (it resolves dot segments itself) live here.
+      - name: Filter unit tests (native)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -v "$WORKSPACE:/usr/src/myapp" \
+            -w "/usr/src/myapp/graphql-protection" \
+            "$(cat "$WORKSPACE/.github/build-image")" \
+            cargo test --locked --target x86_64-unknown-linux-gnu

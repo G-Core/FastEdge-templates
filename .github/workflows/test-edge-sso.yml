@@ -1,0 +1,80 @@
+name: Test edge-sso
+
+on:
+  pull_request:
+    paths:
+      - "edge-sso/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-edge-sso.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test edge-sso
+    # No secrets: the build image is public, so a GitHub-hosted runner is enough.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/setup-node
+        with:
+          working_directory: edge-sso
+
+      # Unit tests (no wasm needed — fast gate before any build)
+      - name: Unit tests
+        working-directory: edge-sso
+        run: pnpm -C auth-app test:unit
+
+      # Build TS auth-app wasm (cdn-filter is Rust, built below)
+      - name: Build TS WASM
+        working-directory: edge-sso
+        run: pnpm -C auth-app build
+
+      # Build Rust CDN filter — one wasm binary, all three SSO_VARIANT values
+      # are exercised against it at test time (see filter.test.ts)
+      - name: Build CDN filter
+        uses: ./.github/build-rust
+        with:
+          rust_package: sso-guard
+          working_directory: edge-sso/cdn-filter
+          output_path: edge-sso/cdn-filter/wasm/sso_guard.wasm
+
+      # Integration tests (require compiled wasm; covers all 3 SSO_VARIANT values)
+      - name: Integration tests
+        working-directory: edge-sso
+        run: pnpm -C auth-app test
+
+      - name: Filter tests
+        working-directory: edge-sso
+        run: pnpm -C cdn-filter test
+
+      # Rust unit tests run natively (the filter itself is built for wasm32-wasip1), in the
+      # same build image as the build step.
+      - name: Filter unit tests (native)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -v "$WORKSPACE:/usr/src/myapp" \
+            -w "/usr/src/myapp/edge-sso/cdn-filter" \
+            "$(cat "$WORKSPACE/.github/build-image")" \
+            cargo test --locked --target x86_64-unknown-linux-gnu
+
+      # cdn-filter in front of auth-app as one CDN resource, per SSO_VARIANT (needs both wasm
+      # builds above)
+      - name: Full-flow tests
+        working-directory: edge-sso
+        run: pnpm -C cdn-filter test:flow
+
+      - name: E2E tests
+        working-directory: edge-sso
+        run: pnpm -C auth-app test:e2e

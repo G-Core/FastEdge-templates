@@ -1,0 +1,70 @@
+name: Test edge-totp
+
+on:
+  pull_request:
+    paths:
+      - "edge-totp/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-edge-totp.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test edge-totp
+    # No secrets: the build image is public, so a GitHub-hosted runner is enough.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/setup-node
+        with:
+          working_directory: edge-totp
+
+      # Unit tests (no wasm needed — fast gate before any build)
+      - name: Unit tests
+        working-directory: edge-totp
+        run: pnpm -C otp-app test
+
+      # Build TS app wasm
+      - name: Build TS WASM
+        working-directory: edge-totp
+        run: pnpm -C otp-app build
+
+      # Build Rust filter
+      - name: Build Rust filter
+        uses: ./.github/build-rust
+        with:
+          rust_package: totp-filter
+          working_directory: edge-totp/otp-filter
+          output_path: edge-totp/otp-filter/wasm/totp-filter.wasm
+
+      # Filter tests (require compiled wasm)
+      - name: Filter tests
+        working-directory: edge-totp
+        run: pnpm -C otp-filter test
+
+      # Rust unit tests run natively (the filter itself is built for wasm32-wasip1), in the
+      # same build image as the build step.
+      - name: Filter unit tests (native)
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -v "$WORKSPACE:/usr/src/myapp" \
+            -w "/usr/src/myapp/edge-totp/otp-filter" \
+            "$(cat "$WORKSPACE/.github/build-image")" \
+            cargo test --locked --target x86_64-unknown-linux-gnu
+
+      # otp-filter in front of otp-app as one CDN resource (needs both wasm builds above)
+      - name: Full-flow tests
+        working-directory: edge-totp
+        run: pnpm -C otp-filter test:flow

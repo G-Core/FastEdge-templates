@@ -1,0 +1,48 @@
+name: 'Setup Node.js'
+description: 'Sets up Node.js environment and installs dependencies.'
+inputs:
+  node_version:
+    description: 'Node.js version to use, e.g. 20.x'
+    required: false
+    default: '24.12.0'
+  pnpm_version:
+    description: 'pnpm version to use, e.g. 10.x'
+    required: false
+    default: '10.x'
+  working_directory:
+    description: 'Directory to run pnpm install in (relative to repo root)'
+    required: false
+    default: '.'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Use Node.js ${{ inputs.node_version }}
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node_version }}
+
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: ${{ inputs.pnpm_version }}
+
+    - name: Get pnpm store location
+      id: pnpm-store
+      shell: bash
+      run: |
+        echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - name: Setup pnpm cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: |
+          ${{ runner.os }}-pnpm-store-
+
+    - name: Install dependencies (pnpm)
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      run: |
+        pnpm install --frozen-lockfile

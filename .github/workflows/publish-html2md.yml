@@ -1,0 +1,19 @@
+name: Publish html2md
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'html2md/**'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    uses: ./.github/workflows/_publish_rs.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
+    with:
+      template: html2md

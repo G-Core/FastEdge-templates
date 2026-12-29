@@ -1,0 +1,91 @@
+name: Publish JS template
+
+# Reusable workflow: build one TypeScript app to wasm via fastedge-build and
+# publish it as a portal template (deployed by _deploy.yml). No compiler image
+# needed: the build toolchain comes from npm. Callers pass the workspace root,
+# the per-app build command, and the resulting wasm path.
+
+on:
+  workflow_call:
+    inputs:
+      template:
+        description: Template name (job label)
+        required: true
+        type: string
+      working_directory:
+        description: Workspace root to run pnpm install in
+        required: true
+        type: string
+      build_command:
+        description: "Command that builds the wasm (e.g. pnpm -C otp-app build)"
+        required: true
+        type: string
+      output_path:
+        description: Built wasm destination (relative to repo root)
+        required: true
+        type: string
+      registry_dir:
+        description: Dir holding registry.json / instructions.md
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # No environment: the build never holds an API key.
+  build:
+    name: Build ${{ inputs.template }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/setup-node
+        with:
+          working_directory: ${{ inputs.working_directory }}
+
+      - name: Build ${{ inputs.template }}
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        # Word-split on purpose: the command is a plain "pnpm -C <app> build" from the callers.
+        run: $BUILD_COMMAND
+
+      # Copied to a fixed name, so the deploy jobs need not know the build layout.
+      - name: Stage ${{ inputs.template }} wasm
+        env:
+          WASM: ${{ inputs.output_path }}
+        run: cp "$WASM" "$RUNNER_TEMP/template.wasm"
+
+      - name: Upload ${{ inputs.template }} wasm
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-${{ inputs.template }}
+          path: ${{ runner.temp }}/template.wasm
+          retention-days: 1
+          if-no-files-found: error
+
+  # Prod deploys only on a push to main (a manual run deploys preprod only), after preprod succeeds.
+  deploy_preprod:
+    needs: build
+    uses: ./.github/workflows/_deploy.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
+    with:
+      environment: preprod
+      template: ${{ inputs.template }}
+      registry_dir: ${{ inputs.registry_dir }}
+
+  deploy_prod:
+    needs: deploy_preprod
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/_deploy.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] environment secrets reach a called workflow only this way; no repo or org secrets exist
+    with:
+      environment: prod
+      template: ${{ inputs.template }}
+      registry_dir: ${{ inputs.registry_dir }}

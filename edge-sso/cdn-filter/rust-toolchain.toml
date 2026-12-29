@@ -1,0 +1,5 @@
+# The Rust toolchain this filter is built and tested with, in CI and when you build it yourself.
+[toolchain]
+channel = "1.95.0"
+targets = ["wasm32-wasip1"]
+profile = "minimal"

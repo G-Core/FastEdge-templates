@@ -1,0 +1,42 @@
+name: Test harden-cookies
+
+on:
+  pull_request:
+    paths:
+      - "harden-cookies/**"
+      - ".github/build-image"
+      - ".github/build-rust/**"
+      - ".github/workflows/test-harden-cookies.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test harden-cookies
+    # No secrets: the build image is public, so a GitHub-hosted runner is enough.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/setup-node
+        with:
+          working_directory: harden-cookies
+
+      - name: Build Rust filter
+        uses: ./.github/build-rust
+        with:
+          rust_package: harden-cookies
+          working_directory: harden-cookies
+          output_path: harden-cookies/wasm/harden-cookies.wasm
+
+      # Black-box tests run the wasm left in target/ by the build step
+      - name: Filter tests
+        working-directory: harden-cookies
+        run: pnpm test

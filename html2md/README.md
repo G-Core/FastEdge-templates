@@ -17,7 +17,7 @@ When conversion is enabled, the filter:
 - Adds request header `Convert: markdown` (conversion flag for correct caching)
 - Removes request `Accept-Encoding` to avoid compressed origin payloads
 - Removes response `Content-Length`
-- Sets response `Content-Type: text/markdown`
+- Sets response `Content-Type: text/markdown; charset=utf-8`
 - Sets response `Transfer-Encoding: Chunked`
 - Converts response body to Markdown at end of stream
 - Adds `Vary: Convert` (merged with existing `Vary` if present)
@@ -32,3 +32,13 @@ When conversion is enabled, the filter:
 - Conversion happens at end of stream, so large responses are processed after full body arrival.
 - Request path metadata is decoded lossily for logs; invalid UTF-8 in the path does not fail the request.
 - Non-HTML responses pass through unchanged.
+
+## Testing
+
+Black-box tests drive the compiled wasm through [`@gcoredev/fastedge-test`](https://www.npmjs.com/package/@gcoredev/fastedge-test):
+
+```bash
+pnpm install
+cargo build --release
+pnpm test
+```

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://fastedge-plugin-source/manifest/v1",
+  "repo_id": "fastedge-templates",
+  "version": "1.0.0",
+  "sources": {
+    "catalog": {
+      "files": [
+        "README.md",
+        "html2md/README.md",
+        "harden-cookies/README.md",
+        "graphql-protection/README.md",
+        "edge-sso/README.md",
+        "edge-totp/README.md"
+      ],
+      "required": true,
+      "description": "One-entry-per-template summary — what each bolt-on solves and when to recommend it instead of hand-building. Every template directory with a registry.json must have its README.md listed here (enforced by CI, see .github/workflows/validate-plugin-contract.yml)."
+    },
+    "sso-integration": {
+      "files": [
+        "edge-sso/README.md",
+        "edge-sso/context/design/integration.md",
+        "edge-sso/context/architecture/auth-modes.md",
+        "edge-sso/context/architecture/overview.md",
+        "edge-sso/context/architecture/security.md",
+        "edge-sso/cdn-filter/src/lib.rs"
+      ],
+      "required": false,
+      "description": "Customer-facing contract for wiring edge-sso into an already-deployed origin: hosted login routes, /auth/providers and /auth/branding JSON contracts, login-page customization tiers, redirect validation, per-variant signing algorithm, and the cookie-variant JWKS endpoint for verifying the session JWT. The header variant's anti-spoofing behavior is already documented in context/architecture/security.md; what's missing from markdown entirely is the exact x-sso-* header set itself, which exists only in cdn-filter source comments."
+    },
+    "totp-integration": {
+      "files": [
+        "edge-totp/README.md",
+        "edge-totp/context/integration.md",
+        "edge-totp/context/architecture/storage-and-secrets.md"
+      ],
+      "required": false,
+      "description": "Customer-facing contract for wiring edge-totp into an already-deployed origin: the three origin-side changes, Profile A/B trade-off, HANDOFF_KEY/JWKS shared config, enrollment, and the MFA_AUDIENCE claim the origin's Profile-B proof verification must check (from storage-and-secrets.md — not stated in context/integration.md itself)."
+    }
+  },
+  "target_mapping": {
+    "catalog": {
+      "reference_file": "plugins/gcore-fastedge/skills/fastedge-docs/reference/templates/catalog.md",
+      "section": null
+    },
+    "sso-integration": {
+      "reference_file": "plugins/gcore-fastedge/skills/fastedge-docs/reference/templates/edge-sso-integration.md",
+      "section": null
+    },
+    "totp-integration": {
+      "reference_file": "plugins/gcore-fastedge/skills/fastedge-docs/reference/templates/edge-totp-integration.md",
+      "section": null
+    }
+  },
+  "validation": {
+    "mode": "advisory",
+    "strict_fields": ["catalog"]
+  }
+}
