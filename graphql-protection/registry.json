@@ -21,7 +21,7 @@
     {
       "name": "ENDPOINT",
       "data_type": "string",
-      "descr": "Endpoint path, with leading slash, \"/graphql\" by default",
+      "descr": "Endpoint path, with leading slash, \"/graphql\" by default; paths below it are inspected too",
       "mandatory": false,
       "metadata": ""
     },

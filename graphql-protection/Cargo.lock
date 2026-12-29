@@ -73,6 +73,7 @@ dependencies = [
  "anyhow",
  "graphql-query",
  "proxy-wasm",
+ "serde",
  "serde_json",
 ]
 
