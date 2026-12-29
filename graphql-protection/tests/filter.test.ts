@@ -97,6 +97,18 @@ async function suite(label: string, env: string[], tests: { name: string; run: (
 
 const OK = "{ user(id: 1) { name } }";
 const INTROSPECTION = "{ __schema { types { name } } }";
+// A block string whose second line starts with a two-byte character and whose third
+// is indented by one byte: the GraphQL parser cuts the second line inside the character.
+const blockString = (text: string) => `{ user(name: """\n${text}\n x\n""") { id } }`;
+const TRAP = blockString("\u00e9\u00e9");
+const TRAP_INTROSPECTION = `{ __schema { types(a: """\n\u00e9\u00e9\n x\n""") { name } } }`;
+// A selection nested `depth` levels deep, with `leaf` innermost. Some thousands of
+// levels overflow the stack of the recursive GraphQL parser.
+const nested = (depth: number, leaf = "a") => `${"{a".repeat(depth - 1)}{${leaf}${"}".repeat(depth)}`;
+// An operation selecting `first`, plus `links` fragments that each spread the next,
+// the last one selecting `last`. The depth check has to follow the whole chain.
+const fragmentChain = (links: number, first: string, last: string) =>
+  `{ ...F0 ${first} } ${Array.from({ length: links }, (_, i) => `fragment F${i} on Q{...F${i + 1}}`).join(" ")} fragment F${links} on Q{${last}}`;
 
 await suite(
   "All checks enabled:",
@@ -155,6 +167,46 @@ await suite(
     })),
     { name: "other path → not inspected", run: async (r) => assertAllowed(await post(r, "/other", gql(INTROSPECTION))) },
     { name: "/graphql-v2 → not inspected", run: async (r) => assertAllowed(await post(r, "/graphql-v2", gql(INTROSPECTION))) },
+    { name: "/graphqlx/y → not inspected", run: async (r) => assertAllowed(await post(r, "/graphqlx/y", gql(INTROSPECTION))) },
+    // A path below the endpoint: an origin that mounts its handler on a prefix
+    // (Express app.use("/graphql", ...)) serves it with the same handler.
+    ...["/graphql/x", "/graphql/x/y", "/GraphQL/x", "/graphql/x?y=1", "/graphql//x", "/graphql/%78"].map((p) => ({
+      name: `path below the endpoint ${p} → inspected (403)`,
+      run: async (r: Runner) => blocked(await post(r, p, gql(INTROSPECTION))),
+    })),
+    { name: "GET query below the endpoint → 403", run: async (r) => blocked(await get(r, `/graphql/x?query=${encodeURIComponent(INTROSPECTION)}`)) },
+    { name: "valid query below the endpoint → allowed", run: async (r) => assertAllowed(await post(r, "/graphql/x", gql(OK))) },
+    { name: "GET below the endpoint without a query → allowed", run: async (r) => assertAllowed(await get(r, "/graphql/static/app.js")) },
+    // A request key an origin could read as a GraphQL one. Go matches JSON keys
+    // without regard to case and takes the last match; other parsers differ on which
+    // of a repeated key they keep.
+    { name: "JSON key Query next to query → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"Query":${JSON.stringify(INTROSPECTION)}}`)) },
+    { name: "JSON key Variables next to variables → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"variables":{},"Variables":{"debug":true}}`)) },
+    { name: "JSON key Query in a batch item → 400", run: async (r) => invalid(await post(r, "/graphql", `[{"query":${JSON.stringify(OK)},"Query":${JSON.stringify(INTROSPECTION)}}]`)) },
+    { name: "non-ASCII JSON request key → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"variable\u017f":{"debug":true}}`)) },
+    { name: "repeated JSON key query, blocked one first → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(INTROSPECTION)},"query":${JSON.stringify(OK)}}`)) },
+    { name: "repeated JSON key query, blocked one last → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"query":${JSON.stringify(INTROSPECTION)}}`)) },
+    { name: "repeated key inside variables → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"variables":{"debug":true,"debug":false}}`)) },
+    { name: "unrelated extra JSON key → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", JSON.stringify({ query: OK, id: "abc", operationName: null }))) },
+    // The body is read as UTF-8, so a charset that says otherwise is refused:
+    // express.json() decodes utf-7, in which +AHE-uery spells "query".
+    { name: "charset=utf-7 with a UTF-7 query key → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"+AHE-uery":${JSON.stringify(INTROSPECTION)}}`, { "content-type": "application/json; charset=utf-7" })) },
+    ...["application/json; charset=utf-7", "application/json;charset=UTF-16", 'application/json; charset="utf-7"', "application/json; charset=utf-8; charset=utf-7", "application/json; charset*=utf-8''utf-7"].map((ct) => ({
+      name: `content type ${ct} → 400`,
+      run: async (r: Runner) => invalid(await post(r, "/graphql", gql(OK), { "content-type": ct })),
+    })),
+    { name: "application/graphql; charset=utf-7 → 400", run: async (r) => invalid(await post(r, "/graphql", OK, { "content-type": "application/graphql; charset=utf-7" })) },
+    { name: "form body; charset=utf-7 → 400", run: async (r) => invalid(await post(r, "/graphql", `query=${encodeURIComponent(OK)}`, { "content-type": "application/x-www-form-urlencoded; charset=utf-7" })) },
+    { name: "charset=utf-8 valid → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql(OK), { "content-type": "application/json; charset=utf-8" })) },
+    { name: "charset=UTF-8 introspection → 403", run: async (r) => blocked(await post(r, "/graphql", gql(INTROSPECTION), { "content-type": "application/json; charset=UTF-8" })) },
+    // A document the GraphQL parser would panic on is refused before it is parsed.
+    { name: "non-ASCII block string (JSON) → 400", run: async (r) => invalid(await post(r, "/graphql", gql(TRAP))) },
+    { name: "non-ASCII block string (application/graphql) → 400", run: async (r) => invalid(await post(r, "/graphql", TRAP, { "content-type": "application/graphql" })) },
+    { name: "non-ASCII block string (form) → 400", run: async (r) => invalid(await post(r, "/graphql", `query=${encodeURIComponent(TRAP)}`, FORM)) },
+    { name: "non-ASCII block string (GET) → 400", run: async (r) => invalid(await get(r, gqlGetPath(TRAP))) },
+    { name: "non-ASCII block string in a batch → 400", run: async (r) => invalid(await post(r, "/graphql", JSON.stringify([{ query: OK }, { query: TRAP }]))) },
+    { name: "ASCII block string → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql(blockString("ab")))) },
+    { name: "non-ASCII plain string → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql('{ user(name: "\u00e9 \u2713") { id } }'))) },
     // GraphQL over GET: the query rides in the URL query string, which the body
     // hook never sees. These must be inspected, not waved through.
     { name: "GET introspection → 403", run: async (r) => blocked(await get(r, gqlGetPath(INTROSPECTION))) },
@@ -236,6 +288,23 @@ await suite("No limits configured (defaults):", [], [
   { name: "introspection allowed when BLOCKED_FIELDS unset", run: async (r) => assertAllowed(await post(r, "/graphql", gql(INTROSPECTION))) },
   { name: "deep query allowed when MAX_QUERY_DEPTH unset", run: async (r) => assertAllowed(await post(r, "/graphql", gql("{ a { b { c { d { e } } } } }"))) },
   { name: "unparseable body still → 400", run: async (r) => invalid(await post(r, "/graphql", "{not json")) },
+  // The nesting cap is not a setting: it keeps the parser from running out of stack.
+  { name: "nesting 200 deep → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql(nested(200)))) },
+  { name: "nesting 201 deep → 400", run: async (r) => invalid(await post(r, "/graphql", gql(nested(201)))) },
+  { name: "nesting 10000 deep → 400", run: async (r) => invalid(await post(r, "/graphql", gql(nested(10000)))) },
+  { name: "nesting 10000 deep (application/graphql) → 400", run: async (r) => invalid(await post(r, "/graphql", nested(10000), { "content-type": "application/graphql" })) },
+  { name: "nesting 10000 deep (GET) → 400", run: async (r) => invalid(await get(r, gqlGetPath(nested(10000)))) },
+  { name: "list value nested 10000 deep → 400", run: async (r) => invalid(await post(r, "/graphql", gql(`{ f(a: ${"[".repeat(10000)}1${"]".repeat(10000)}) }`))) },
+  { name: "brackets inside a string do not count → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql(`{ f(a: "${"{[".repeat(2000)}") }`))) },
+  { name: "JSON variables nested 10000 deep → 400", run: async (r) => invalid(await post(r, "/graphql", `{"query":${JSON.stringify(OK)},"variables":${"[".repeat(10000)}${"]".repeat(10000)}}`)) },
+]);
+
+// No body limit, so a document can be long. The depth check follows fragment spreads
+// and must not run out of stack on a long chain of them.
+await suite("Depth limit without a body limit:", ["FASTEDGE_VAR_ENV_MAX_QUERY_DEPTH=3"], [
+  { name: "chain of 20000 fragments, shallow → allowed", run: async (r) => assertAllowed(await post(r, "/graphql", gql(fragmentChain(20000, "a", "b { c { d } }")))) },
+  { name: "chain of 20000 fragments ending too deep → 403", run: async (r) => blocked(await post(r, "/graphql", gql(fragmentChain(20000, "a", "b { c { d { e } } }")))) },
+  { name: "chain of 20000 fragments, too deep in the operation → 403", run: async (r) => blocked(await post(r, "/graphql", gql(fragmentChain(20000, "a { b { c { d } } }", "e")))) },
 ]);
 
 await suite("Custom ENDPOINT=/api/gql:", ["FASTEDGE_VAR_ENV_ENDPOINT=/api/gql", "FASTEDGE_VAR_ENV_BLOCKED_FIELDS=__schema"], [
@@ -300,6 +369,48 @@ await suite("Blank ENDPOINT falls back to /graphql:", ["FASTEDGE_VAR_ENV_ENDPOIN
     } catch (e) {
       failed++;
       console.log(`  \x1b[31m✗\x1b[0m ${name}\n      ${(e as Error).message}`);
+    }
+  }
+  console.log(`  ${checks.length - failed}/${checks.length} passed`);
+  totalFailed += failed;
+  await resource.cleanup();
+}
+
+// A CDN rule can be set not to interrupt the request when the app fails. A trap in a
+// hook then forwards the request as if the hook had not run, so no request may trap.
+{
+  const dir = await mkdtemp(join(tmpdir(), "graphql-protection-"));
+  tempDirs.push(dir);
+  await writeFile(join(dir, ".env"), ["FASTEDGE_VAR_ENV_BLOCKED_FIELDS=__schema", "FASTEDGE_VAR_ENV_MAX_QUERY_DEPTH=10", ""].join("\n"));
+  const hook = { app: "filter", interruptOnError: false };
+  const resource = await createResource({
+    apps: { filter: { wasm: WASM, dotenv: { enabled: true, path: dir } } },
+    main: { hooks: { onRequestHeaders: hook, onRequestBody: hook }, origin: { url: "built-in" } },
+    request: { url: `${ORIGIN}/graphql` },
+  });
+  console.log("\nResource with interruptOnError off:");
+  const checks: [string, number, () => Promise<{ finalResponse: { status: number }; origin?: unknown }>][] = [
+    ["a blocked field next to a non-ASCII block string (POST)", 400, () =>
+      resource.request({ url: `${ORIGIN}/graphql`, method: "POST", headers: JSON_CT, body: gql(TRAP_INTROSPECTION) })],
+    ["a blocked field next to a non-ASCII block string (GET)", 400, () =>
+      resource.request({ url: `${ORIGIN}${gqlGetPath(TRAP_INTROSPECTION)}`, method: "GET" })],
+    ["a blocked field nested 10000 deep (POST)", 400, () =>
+      resource.request({ url: `${ORIGIN}/graphql`, method: "POST", headers: JSON_CT, body: gql(nested(10000, "__schema")) })],
+    ["a blocked field nested 10000 deep (GET)", 400, () =>
+      resource.request({ url: `${ORIGIN}${gqlGetPath(nested(10000, "__schema"))}`, method: "GET" })],
+    ["a blocked field next to a chain of 20000 fragments (POST)", 403, () =>
+      resource.request({ url: `${ORIGIN}/graphql`, method: "POST", headers: JSON_CT, body: gql(fragmentChain(20000, "__schema", "a")) })],
+  ];
+  let failed = 0;
+  for (const [name, status, run] of checks) {
+    try {
+      const r = await run();
+      if (r.origin) throw new Error(`origin was reached (status ${r.finalResponse.status})`);
+      if (r.finalResponse.status !== status) throw new Error(`expected ${status}, got ${r.finalResponse.status}`);
+      console.log(`  \x1b[32m✓\x1b[0m ${name} never reaches the origin`);
+    } catch (e) {
+      failed++;
+      console.log(`  \x1b[31m✗\x1b[0m ${name} never reaches the origin\n      ${(e as Error).message}`);
     }
   }
   console.log(`  ${checks.length - failed}/${checks.length} passed`);
